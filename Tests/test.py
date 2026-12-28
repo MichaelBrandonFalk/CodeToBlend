@@ -1,0 +1,26 @@
+"""Real background Blender plus simulated Ollama streaming. No model download."""
+import os, subprocess, json, threading, tempfile, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+os.chdir(Path(__file__).resolve().parent.parent)
+class Mock(BaseHTTPRequestHandler):
+    def do_GET(self):
+        assert self.path=='/api/tags'
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'{"models":[{"name":"qwen2.5-coder:1.5b"}]}')
+    def do_POST(self):
+        req=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        assert req['model']=='qwen2.5-coder:1.5b' and req['stream']
+        self.send_response(200)
+        self.end_headers()
+        lines=[dict(status='pulling',completed=2,total=4),dict(status='success')] if self.path=='/api/pull' else [dict(response='```python\nimport bpy\n```',done=True)]
+        for line in lines:self.wfile.write((json.dumps(line)+'\n').encode())
+with HTTPServer(('127.0.0.1',0),Mock) as server:
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    root=Path('.build')
+    root.mkdir(exist_ok=True)
+    run=tempfile.mkdtemp(dir=root.resolve())
+    subprocess.run(['swiftc','-parse-as-library','-module-cache-path','.build/cache','Sources/Core.swift','Tests/Smoke.swift','-o','.build/smoke'],check=True)
+    subprocess.run(['.build/smoke',run,str(Path('Resources').resolve()),sys.argv[1],f'http://127.0.0.1:{server.server_port}/api/'],check=True)
+    server.shutdown()

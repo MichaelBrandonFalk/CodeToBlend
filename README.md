@@ -1,0 +1,46 @@
+# Code To Blend
+
+A native macOS workbench for reviewing Blender Python and turning it into editable Blender files. Use an editor, a coding assistant, a shell script or an optional local model.
+
+[Download for Mac](https://michaelbrandonfalk.github.io/CodeToBlend/) · [Releases](https://github.com/MichaelBrandonFalk/CodeToBlend/releases) · [Integration guide](docs/integration.md)
+
+![Code To Blend script editor](docs/studio.png)
+
+## First run
+
+1. Install [Blender](https://www.blender.org/download/). This release targets Blender 4.5 LTS. Use macOS 14 or newer. The universal binary contains Apple Silicon and Intel slices. Runtime testing was on Apple Silicon.
+2. Extract the ZIP, move **Code To Blend.app** to Applications and open it. The build is ad hoc signed, without Apple notarization. Check the release checksum first. If macOS blocks a trusted download, follow [Apple’s app-specific guidance](https://support.apple.com/en-us/102445). Keep Gatekeeper enabled.
+3. Choose Blender if it is not detected. The first script creates a three-second orbit animation. Review it and click **Run in background**. Use **Show run** to find Scene.blend, script.py, scene.json, Blender.log and the optional first-frame Preview.png. Play the timeline in Blender. The preview uses EEVEE and requires an active camera.
+4. For another pass, use **Base file** to load an existing .blend. The runner saves in a fresh folder. It does not copy all external files or simulations. Keep dependencies accessible. Scripts themselves have full account access and can still change the original file.
+
+## Workflows
+
+- Drop a UTF-8 .py script into the Inbox folder, or use the bundled command-line helper. The inbox never automatically runs new scripts. Use unique filenames up to 80 characters before the extension, beginning with a letter or digit, using ASCII letters, digits, hyphens and underscores. Imports are limited to 2 MB. Move completed jobs out of Inbox in Finder to clear the list.
+- Use **Connections → Reveal Connect.py** and run that file from Blender’s Text Editor. The sidebar stays available for the current Blender session. Back up the open file, send a script from the app, review it in Blender and confirm execution. Live edits have no automatic save or rollback.
+- Choose **Examples → Audio levels from WAV** to map up to 12 aligned tracks to separate groups of bars. Use uncompressed 16-bit PCM WAVs you own or can use. The first minute is sampled at 24 fps. The loudness envelope is normalized per track, so quiet and loud tracks can both produce full motion. Change each empty’s gain property or edit its level keys in Blender. Switch the active camera between Front and Oblique. Source audio remains linked. This effect does not separate stems or recognize notes.
+- Open **Local model** to use [Ollama](https://ollama.com/download/mac). Install and start it separately. Check connection, choose Qwen2.5-Coder, download the weights and draft a script. Only the typed prompt is sent to the local Ollama endpoint. Downloading requires network access. Generated code can contain mistakes or harmful instructions. Read it before running.
+
+| Optional local model | Weight download | Suggested total memory | Free space check |
+|---|---:|---:|---:|
+| [Qwen2.5-Coder 1.5B](https://ollama.com/library/qwen2.5-coder:1.5b) | 986 MB | 8 GB | 3 GB |
+| [Qwen2.5-Coder 7B](https://ollama.com/library/qwen2.5-coder:7b) | 4.7 GB | 16 GB | 8 GB |
+
+These estimates are conservative admission checks for new downloads, not measured working-set guarantees. Disk estimates use the home volume. A custom Ollama storage path may be elsewhere. Available RAM depends on other apps and prompt length. The model request uses a 4,096-token context and asks Ollama to unload after generation. Check [Ollama’s Mac requirements](https://docs.ollama.com/macos) separately. The models are distributed by their providers under [1.5B](https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct) and [7B](https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct/blob/main/LICENSE) Apache 2.0 terms. The app bundles no model weights.
+
+## Safety and privacy
+
+The app opens no command server. It uses local files for job exchange and the local Ollama HTTP API for optional drafting. **Blender Python is unrestricted code.** Automatic script execution is disabled for background file loads. Explicitly run scripts still have your permissions. A new output directory is not a security boundary. Never run a file merely because it came from an AI tool. Live scripts can change unsaved work. Logs, scripts, generated files and paths persist locally. Review them before sharing. Keeping a second copy of a project is recommended.
+
+## Build and test
+
+Install Xcode Command Line Tools and run the following in the checkout.
+
+```sh
+./build.sh
+BLENDER="/Applications/Blender.app/Contents/MacOS/Blender"
+python3 Tests/test.py "$BLENDER"
+python3 Tests/Audio.py "$BLENDER"
+"$BLENDER" -b --factory-startup --disable-autoexec --python-exit-code 1 -P "$PWD/Tests/Live.py"
+```
+
+The build uses SwiftUI, AppKit, Foundation and macOS command-line tools. The smoke tests use real Blender, a simulated local Ollama HTTP endpoint and two generated impulse signals. They cover the background runner, save-as behavior, intentional script failure, the connector’s review check and audio-driven animation. Tests do not measure actual model generation quality. Optional developer UI snapshot via Tests/snapshot.sh.
