@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "code_to_blend"
-version = "1.2.0"
+version = "1.2.1"
 name = "Code To Blend"
 tagline = "Review and run local scripts from the Code To Blend Mac app"
 maintainer = "Code To Blend"

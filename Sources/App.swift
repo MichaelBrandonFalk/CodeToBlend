@@ -45,7 +45,19 @@ func confirm(_ title:String,_ details:String,_ action:String)->Bool {
     @Published var task:Process?
     @Published var last:URL?
     @Published var error=""
-    @Published var tab=0
+    @Published var tab=7
+    @Published var scanning=false
+    @Published var writer=Writer(rawValue:UserDefaults.standard.string(forKey:"writer") ?? "") ?? .local {
+        didSet {UserDefaults.standard.set(writer.rawValue,forKey:"writer")}
+    }
+    @Published var found=[Model]()
+    @Published var movieURL:URL?
+    @Published var guided=true
+    @Published var lmOnline=false
+    @Published var ollamaPort=UserDefaults.standard.integer(forKey:"ollamaPort")==0 ? 11434:UserDefaults.standard.integer(forKey:"ollamaPort")
+    @Published var lmPort=UserDefaults.standard.integer(forKey:"lmPort")==0 ? 1234:UserDefaults.standard.integer(forKey:"lmPort")
+    var service:Process?
+    deinit {if service?.isRunning==true {service?.terminate()}}
     @Published var model=Model.all[0]
     @Published var prompt=""
     @Published var installed:[String]=[]
@@ -54,7 +66,7 @@ func confirm(_ title:String,_ details:String,_ action:String)->Bool {
     @Published var free = -1
     @Published var online=false
     let memory=Int(ProcessInfo.processInfo.physicalMemory/1073741824)
-    let local=Ollama()
+
     init() {
         original=source
         do { try store.setup(); assets=try catalog.read()
@@ -118,13 +130,18 @@ func confirm(_ title:String,_ details:String,_ action:String)->Bool {
             blender=path;UserDefaults.standard.set(path,forKey:"blender")
         }
     }
-    func run(live:Bool) {
+    func exampleMovie(_ name:String){
+        do {
+            if edit(try readSource(resource(name)),"Built-in animation"){run(live:false,movie:true,builtin:true)}
+        }catch{self.error=error.localizedDescription}
+    }
+    func run(live:Bool,movie:Bool=false,builtin:Bool=false) {
         guard task==nil,!source.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return}
         if !live && blender.isEmpty {pickBlender();if blender.isEmpty{return}}
         let id=selected?.deletingPathExtension().lastPathComponent ?? UUID().uuidString
         let body=source
         let target=live ? "The connector will ask for review in Blender." : "Target: "+(base?.lastPathComponent ?? "Empty scene")
-        guard confirm(live ? "Queue this script for Blender?" : "Run this Python script?",target+"\n\nPython has your account’s file and network access. Run only trusted code, including drafts from AI. This is not a sandbox.",live ? "Queue":"Run") else{return}
+        guard builtin || confirm(live ? "Queue this script for Blender?" : "Run this Python script?",target+"\n\nPython has your account’s file and network access. Run only trusted code, including drafts from AI. This is not a sandbox.",live ? "Queue":"Run") else{return}
         do {
             if live {
                 let dest=store.dir("Live").appendingPathComponent(id+".py")
@@ -135,44 +152,55 @@ func confirm(_ title:String,_ details:String,_ action:String)->Bool {
                 tab=1
                 return
             }
-            let (proc,folder)=try store.launch(body,id:id,blender:URL(fileURLWithPath:blender),runner:resource("Runner.py"),base:base,preview:preview)
-            task=proc;last=folder;message="Running Blender locally…"
+            let (proc,folder)=try store.launch(body,id:id,blender:URL(fileURLWithPath:blender),runner:resource("Runner.py"),base:base,preview:preview,movie:movie)
+            task=proc;last=folder;message=movie ? "Rendering MP4 in Blender…":"Running Blender locally…"
             DispatchQueue.global(qos:.userInitiated).async {
                 proc.waitUntilExit()
                 let success=try? store.finish(proc,folder,id)
                 DispatchQueue.main.async {
                     self.task=nil
-                    if success == true {self.inspect(folder)}
+                    if success == true {
+                        self.inspect(folder)
+                        if movie {
+                            self.movieURL=folder.appendingPathComponent("Preview.mp4")
+                            self.tab=7
+                            self.network="Preview ready. Use Show MP4 to keep or share it."
+                        }
+                    }else if movie {
+                        let lines=(try? String(contentsOf:folder.appendingPathComponent("Blender.log"),encoding:.utf8))?.split(separator:"\n")
+                        self.error=lines?.last(where:{$0.contains("Error:") && !$0.hasPrefix("Error: script failed")}).map(String.init) ?? "Preview stopped. Check Log in Script studio."
+                    }
                     self.message=success==true ? "Scene saved. Open the run for the report and log." : "Run stopped or failed. Open the log for details."
                 }
             }
         } catch {self.error=error.localizedDescription}
     }
-    func check() async {
-        do {installed=try await local.installed();online=true;network="Connected to local Ollama."}
-        catch {online=false;installed=[];network="Start Ollama on this Mac, then check again."}
-    }
     func modelAction(_ generate:Bool) {
+        guard request==nil,!scanning else{return}
         let chosen=model
         refresh()
         if !generate {
             guard free>=chosen.disk, memory>=chosen.ram else{return}
             guard confirm("Download "+chosen.id+"?",chosen.size+" of model weights to Ollama. "+chosen.advice(memory,free)+"\nApache 2.0 • Downloaded separately from the Ollama registry.","Download") else{return}
         }
-        let query=prompt
+        guard (1...65535).contains(ollamaPort),(1...65535).contains(lmPort) else {error="Check local server ports.";return}
+        let quick=generate && tab==7 && guided
+        let query=quick ? Direction.instruction(prompt):brief(prompt)
+        let client=chosen.studio ? lm:local
         network=generate ? "Drafting Python locally…":"Contacting Ollama…"
         request=Task {
             defer {request=nil}
             do {
-                let text=try await local.request(generate ? "generate":"pull",model:chosen,prompt:query){ progress in
+                let text=try await client.request(generate ? "generate":"pull",model:chosen,prompt:query){ progress in
                     await MainActor.run{ self.network=progress }
                 }
                 if generate {
                     guard !text.isEmpty else {throw problem("No script received.")}
-                    let id=try store.submit(text)
-                    refresh()
-                    network="Draft saved to Inbox. Review before running."
-                    self.load(store.dir("Inbox").appendingPathComponent(id+".py"),inbox:true)
+                    try Task.checkCancellation()
+                    if quick {
+                        let code=try Direction.script(text,readSource(resource("Quick.py")))
+                        if edit(code,"Quick animation"){run(live:false,movie:true,builtin:true)}
+                    }else{try accept(text)}
                 } else {await check()}
             } catch {network=Task.isCancelled ? "Request stopped. Check Ollama for download state." : error.localizedDescription}
         }
@@ -188,11 +216,11 @@ struct DeskView:View {
         VStack(alignment:.leading,spacing:10) {
             HStack {
                 Image(systemName:"cube.transparent").font(.system(size:26)).foregroundStyle(amber)
-                VStack(alignment:.leading){Text("Code To Blend").font(.headline);Text("v"+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.2.0")+"  /  MAC").font(.caption2).foregroundStyle(.secondary)}
+                VStack(alignment:.leading){Text("Code To Blend").font(.headline);Text("v"+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.2.1")+"  /  MAC").font(.caption2).foregroundStyle(.secondary)}
             }.padding(.bottom,12)
-            ForEach([0,3,6,4,5,1,2],id:\.self){i in
+            ForEach([7,0,3,6,4,5,1,2],id:\.self){i in
                 Button {d.tab=i} label:{
-                    Label(["Script studio","Connections","Local model","Inspector","Asset library","Characters","Shot planner"][i],systemImage:["chevron.left.forwardslash.chevron.right","cable.connector","cpu","viewfinder","square.stack.3d.up","person.crop.square","film.stack"][i])
+                    Label(["Script studio","Connections","Local model","Inspector","Asset library","Characters","Shot planner","Create"][i],systemImage:["chevron.left.forwardslash.chevron.right","cable.connector","cpu","viewfinder","square.stack.3d.up","person.crop.square","film.stack","sparkles"][i])
                         .frame(maxWidth:.infinity,alignment:.leading).padding(10)
                         .background(d.tab==i ? sea.opacity(0.14):Color.clear,in:RoundedRectangle(cornerRadius:8))
                         .foregroundStyle(d.tab==i ? sea:Color.white)
@@ -266,7 +294,8 @@ struct DeskView:View {
             HStack {
                 if let task=d.task {Button("Stop"){if task.isRunning{task.terminate()}}}
                 else {
-                    Button {d.run(live:false)} label:{Label("Run in background",systemImage:"play.fill").fontWeight(.semibold).padding(.horizontal,15).padding(.vertical,10).foregroundStyle(Color.black).background(amber,in:RoundedRectangle(cornerRadius:9))}.buttonStyle(.plain)
+                    Button {d.run(live:false,movie:true)} label:{Label("Make video",systemImage:"play.fill").fontWeight(.semibold).padding(.horizontal,15).padding(.vertical,10).foregroundStyle(Color.black).background(amber,in:RoundedRectangle(cornerRadius:9))}.buttonStyle(.plain)
+                    Button("Run in background"){d.run(live:false)}
                     Button("Send to open Blender"){d.run(live:true)}
                 }
                 Spacer()
@@ -281,6 +310,10 @@ struct DeskView:View {
         ScrollView {
             VStack(alignment:.leading,spacing:18) {
                 Text("Connections").font(.largeTitle.bold())
+                card("ChatGPT, Claude and Gemini"){
+                    Text("In Create, choose a provider and copy the prepared request into its chat. Copy its Python reply back for review. A signed-in coding CLI can also draft directly. Plans and API charges depend on your tool.")
+                    Button("Choose a writer"){d.tab=7}
+                }
                 card("01   Files and scripts") {
                     Text("Save a self-contained Blender Python file in Inbox. Use a unique name with letters, digits, hyphens or underscores. Select it in the sidebar to review and run. The app reads a snapshot and never runs arrivals automatically.")
                     Text(store.dir("Inbox").path).font(.system(.body,design:.monospaced)).textSelection(.enabled).foregroundStyle(sea)
@@ -310,26 +343,40 @@ struct DeskView:View {
         ScrollView {
             VStack(alignment:.leading,spacing:18){
                 Text("Local model").font(.largeTitle.bold())
-                Text("Optional Python drafting with Qwen2.5-Coder. Only your prompt goes to Ollama on this Mac. Generated scripts go to the inbox for review.")
+                Text("Use a model on this Mac. Only text-generation models are listed. Scan after starting your server or downloading a model.")
+                card("Local services") {
+                    HStack{
+                        Text("Ollama port")
+                        TextField("11434",value:$d.ollamaPort,format:.number.grouping(.never)).frame(width:72)
+                        Text("LM Studio port")
+                        TextField("1234",value:$d.lmPort,format:.number.grouping(.never)).frame(width:72)
+                    }.disabled(d.request != nil || d.scanning)
+                    LocalControls(d:d)
+                    Text(d.network).foregroundStyle(sea)
+                    HStack{
+                        Link("Get Ollama",destination:URL(string:"https://ollama.com/download/mac")!)
+                        Link("Get LM Studio",destination:URL(string:"https://lmstudio.ai/download")!)
+                    }
+                }
                 card("Capacity check") {
                     Text("\(d.memory) GB memory    /    "+(d.free<0 ? "Disk unknown":"\(d.free) GB free")).font(.title2).foregroundStyle(sea)
                     Picker("Model",selection:$d.model) {
-                        ForEach(Model.all){m in Text(m.id+"  ·  "+m.size).tag(m)}
+                        ForEach(d.available,id:\.self){m in Text(m.label+"  ·  "+m.size).tag(m)}
                     }.disabled(d.request != nil)
-                    Text("Suggested minimum: \(d.model.ram) GB total RAM, \(d.model.disk) GB free disk. "+d.model.advice(d.memory,d.free))
+                    if d.model.ram==0 {Text("Memory requirements unknown. Check the model size before drafting.")}else{Text("Suggested minimum: \(d.model.ram) GB total RAM, \(d.model.disk) GB free disk. "+d.model.advice(d.memory,d.free))}
                     Text("These are estimates. Blender shares memory with the model. Start with 1.5B on a busy Mac.").foregroundStyle(.secondary)
                 }
-                card("Ollama  ·  localhost") {
+                card("Custom Python") {
                     HStack{
-                        Link("Get Ollama for Mac",destination:URL(string:"https://ollama.com/download/mac")!)
-                        Button("Check connection"){Task{await d.check()}}.disabled(d.request != nil)
-                        if d.installed.contains(d.model.id){Label("Installed",systemImage:"checkmark.circle").foregroundStyle(sea)}
+
+
+                        if d.found.contains(d.model){Label("Installed",systemImage:"checkmark.circle").foregroundStyle(sea)}
                         else {Button("Download model"){d.modelAction(false)}.disabled(!d.online || d.request != nil || d.free<d.model.disk || d.memory<d.model.ram)}
                     }
                     Text(d.network).foregroundStyle(.secondary).textSelection(.enabled)
                     TextField("Describe a small Blender task…",text:$d.prompt,axis:.vertical).lineLimit(3...8).textFieldStyle(.roundedBorder)
                     HStack{
-                        Button("Draft script"){d.modelAction(true)}.buttonStyle(.bordered).disabled(!d.installed.contains(d.model.id) || d.request != nil || d.prompt.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                        Button("Draft script"){d.modelAction(true)}.buttonStyle(.bordered).disabled(!d.found.contains(d.model) || d.request != nil || d.prompt.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                         if let task=d.request {ProgressView().controlSize(.small);Button("Cancel"){task.cancel()}}
                     }
                 }
@@ -339,7 +386,7 @@ struct DeskView:View {
     var body:some View {
         HStack(spacing:0){
             sidebar
-            Group{if d.tab==0 {editor} else if d.tab==1 {connections} else if d.tab==3 {Inspection(d:d)} else if d.tab==4 {AssetShelf(d:d)} else if d.tab==6 {Planner(d:d)} else if d.tab==5 {CharacterLab(d:d)} else {assistant}}
+            Group{if d.tab==7 {StartView(d:d)} else if d.tab==0 {editor} else if d.tab==1 {connections} else if d.tab==3 {Inspection(d:d)} else if d.tab==4 {AssetShelf(d:d)} else if d.tab==6 {Planner(d:d)} else if d.tab==5 {CharacterLab(d:d)} else {assistant}}
                 .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).padding(24)
         }.background(Color(red:0.06,green:0.072,blue:0.095)).preferredColorScheme(.dark).tint(sea)
             .frame(minWidth:900,minHeight:630).onReceive(timer){_ in d.refresh()}
@@ -349,7 +396,7 @@ struct DeskView:View {
 @main struct CodeToBlend:App {
     init(){
         let args=Array(CommandLine.arguments.dropFirst())
-        if let first=args.first,["run","submit","inbox","status","--help"].contains(first){exit(cli(args))}
+        if let first=args.first,["run","video","submit","inbox","status","--help"].contains(first){exit(cli(args))}
     }
     var body:some Scene { Window("Code To Blend",id:"studio"){DeskView()}.defaultSize(width:1080,height:760) }
 }

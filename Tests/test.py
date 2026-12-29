@@ -5,12 +5,22 @@ from pathlib import Path
 os.chdir(Path(__file__).resolve().parent.parent)
 class Mock(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path=='/api/v1/models':
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"models":[{"type":"embedding","key":"embed"},{"type":"llm","key":"local-code","size_bytes":3600000000}]}')
+            return
         assert self.path=='/api/tags'
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(b'{"models":[{"name":"qwen2.5-coder:1.5b"}]}')
+        self.wfile.write(b'{"models":[{"name":"qwen2.5-coder:1.5b"},{"name":"test-code:latest"},{"name":"vectors"},{"name":"hosted:cloud"},{"name":"remote","remote_host":"https://example.org"}]}')
     def do_POST(self):
         req=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        if self.path=='/api/show':
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(dict(capabilities=['embedding' if req['model']=='vectors' else 'completion'])).encode())
+            return
         assert req['model']=='qwen2.5-coder:1.5b' and req['stream']
         self.send_response(200)
         self.end_headers()

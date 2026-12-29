@@ -4,7 +4,13 @@ A native macOS workbench for reviewing Blender Python and turning it into editab
 
 [Download for Mac](https://michaelbrandonfalk.github.io/CodeToBlend/) · [Releases](https://github.com/MichaelBrandonFalk/CodeToBlend/releases) · [Integration guide](docs/integration.md)
 
-![Shot planner](docs/planner.png)
+![Create](docs/create.png)
+
+## New in 1.2.1
+
+Open **Create** to scan Ollama and LM Studio, choose an existing chat account, or render a built-in animation. Quick video makes a three-second MP4 with validated settings. Custom Python supports more complex scenes after review. The app keeps the editable Blender file.
+
+[First prompt walkthrough](docs/start.md) · [Watch the local test](https://michaelbrandonfalk.github.io/CodeToBlend/quick.mp4)
 
 ## New in 1.2.0
 
@@ -12,7 +18,7 @@ A native macOS workbench for reviewing Blender Python and turning it into editab
 - **Resume** checks the Blender build and file hashes, locks each target and quarantines invalid frames. Review [dependencies and recovery](docs/production.md#reuse-and-recovery) before running long jobs.
 - **Inspector and Asset library** handle collection instances, source fingerprints, relinking and packed copies.
 - **Camera rigs** generate editable Orbit, Dolly and Track scripts.
-- **Blender extension** keeps the review sidebar available after restart. Use the bundled Connector.zip or the [separate download](https://github.com/MichaelBrandonFalk/CodeToBlend/releases/download/v1.2.0/Code-To-Blend-Connector-1.2.0.zip).
+- **Blender extension** keeps the review sidebar available after restart. Use the bundled Connector.zip or the [separate download](https://github.com/MichaelBrandonFalk/CodeToBlend/releases/download/v1.2.1/Code-To-Blend-Connector-1.2.1.zip).
 
 [Production and setup guide](docs/production.md)
 
@@ -26,7 +32,7 @@ A native macOS workbench for reviewing Blender Python and turning it into editab
 
 1. Install [Blender](https://www.blender.org/download/). This release targets Blender 4.5 LTS. Use macOS 14 or newer. The universal binary contains Apple Silicon and Intel slices. Runtime testing was on Apple Silicon.
 2. Extract the ZIP, move **Code To Blend.app** to Applications and open it. The build is ad hoc signed, without Apple notarization. Check the release checksum first. If macOS blocks a trusted download, follow [Apple’s app-specific guidance](https://support.apple.com/en-us/102445). Keep Gatekeeper enabled.
-3. Choose Blender if it is not detected. The first script creates a three-second orbit animation. Review it and click **Run in background**. Check the preview frames in **Inspector** and choose **Open scene**. Use **Open run history** to locate the saved files. Play the timeline in Blender. The preview uses EEVEE and requires an active camera.
+3. Choose Blender if it is not detected. Try Waving fox on Create or open Script studio for the three-second Orbit example. Review it and click **Run in background**. Check the preview frames in **Inspector** and choose **Open scene**. Use **Open run history** to locate the saved files. Play the timeline in Blender. The preview uses EEVEE and requires an active camera.
 4. For another pass, use **Base file** to load an existing .blend. The runner saves in a fresh folder. It does not copy all external files or simulations. Keep dependencies accessible. Scripts themselves have full account access and can still change the original file.
 
 ## Workflows
@@ -34,7 +40,7 @@ A native macOS workbench for reviewing Blender Python and turning it into editab
 - Drop a UTF-8 .py script into the Inbox folder, or use the bundled command-line helper. The inbox never automatically runs new scripts. Use unique filenames up to 80 characters before the extension, beginning with a letter or digit, using ASCII letters, digits, hyphens and underscores. Imports are limited to 2 MB. Move completed jobs out of Inbox in Finder to clear the list.
 - Use **Connections → Reveal Connect.py** and run that file from Blender’s Text Editor. The sidebar stays available for the current Blender session. Back up the open file, send a script from the app, review it in Blender and confirm execution. Live edits have no automatic save or rollback.
 - Choose **Examples → Audio levels from WAV** to map up to 12 aligned tracks to separate groups of bars. Use uncompressed 16-bit PCM WAVs you own or can use. The first minute is sampled at 24 fps. The loudness envelope is normalized per track, so quiet and loud tracks can both produce full motion. Change each empty’s gain property or edit its level keys in Blender. Switch the active camera between Front and Oblique. Source audio remains linked. This effect does not separate stems or recognize notes.
-- Open **Local model** to use [Ollama](https://ollama.com/download/mac). Install and start it separately. Check connection, choose Qwen2.5-Coder, download the weights and draft a script. Only the typed prompt is sent to the local Ollama endpoint. Downloading requires network access. Generated code can contain mistakes or harmful instructions. Read it before running.
+- Open **Local model** to use [Ollama](https://ollama.com/download/mac). Install and start it separately. Check connection, choose Qwen2.5-Coder, download the weights and draft a script. The app sends your prompt and formatting instructions to the selected endpoint. Downloading requires network access. Generated code can contain mistakes or harmful instructions. Read it before running.
 
 | Optional local model | Weight download | Suggested total memory | Free space check |
 |---|---:|---:|---:|
@@ -45,7 +51,7 @@ These estimates are conservative admission checks for new downloads, not measure
 
 ## Safety and privacy
 
-The app opens no command server. It uses local files for job exchange and the local Ollama HTTP API for optional drafting. **Blender Python is unrestricted code.** Automatic script execution is disabled for background file loads. Explicitly run scripts still have your permissions. A new output directory is not a security boundary. Never run a file merely because it came from an AI tool. Live scripts can change unsaved work. Logs, scripts, generated files and paths persist locally. Review them before sharing. Keeping a second copy of a project is recommended.
+The app can start local model services and use their loopback HTTP endpoints. Browser handoffs and optional coding CLIs use the selected provider. Review [connection and billing details](docs/start.md). **Blender Python is unrestricted code.** Automatic script execution is disabled for background file loads. Explicitly run scripts still have your permissions. A new output directory is not a security boundary. Never run a file merely because it came from an AI tool. Live scripts can change unsaved work. Logs, scripts, generated files and paths persist locally. Review them before sharing. Keeping a second copy of a project is recommended.
 
 ## Build and test
 
@@ -55,8 +61,8 @@ Install Xcode Command Line Tools and run the following in the checkout.
 ./build.sh
 BLENDER="/Applications/Blender.app/Contents/MacOS/Blender"
 python3 Tests/Production.py "$BLENDER"
-"$BLENDER" --command extension validate dist/Code-To-Blend-Connector-1.2.0.zip
-"$BLENDER" -b --factory-startup --disable-autoexec --python-exit-code 1 -P "$PWD/Tests/Extension.py" -- "$PWD/dist/Code-To-Blend-Connector-1.2.0.zip"
+"$BLENDER" --command extension validate dist/Code-To-Blend-Connector-1.2.1.zip
+"$BLENDER" -b --factory-startup --disable-autoexec --python-exit-code 1 -P "$PWD/Tests/Extension.py" -- "$PWD/dist/Code-To-Blend-Connector-1.2.1.zip"
 python3 Tests/Studio.py "$BLENDER"
 python3 Tests/test.py "$BLENDER"
 python3 Tests/Audio.py "$BLENDER"

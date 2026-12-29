@@ -15,6 +15,8 @@ Open the app, choose the queued filename, read the code and run it. Recheck the 
 
 ## Direct mode
 
+Use `"$CLI" video "$PWD/my_script.py"` to create Preview.mp4 alongside Scene.blend. An optional base .blend may follow the script. See [preview limits](start.md#output).
+
 For scripts you already trust, the following commands start Blender immediately and wait for a JSON result. They bypass the app’s review prompt.
 
 ```sh

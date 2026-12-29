@@ -99,7 +99,7 @@ def analyze(path):
 publish()
 if 'FINISHED' not in bpy.ops.wm.save_as_mainfile(filepath=str(root/'Scene.blend'),relative_remap=True):
     raise RuntimeError('Blender could not save the result')
-if preview=='yes' and scene.camera:
+if preview in ('yes','movie') and scene.camera:
     r=scene.render
     r.engine='BLENDER_EEVEE_NEXT'
     scene.eevee.taa_render_samples=8
@@ -121,4 +121,30 @@ if preview=='yes' and scene.camera:
         if bounds and not any(bounds.values()): tips.append('All measured objects are outside the camera. Check aim and clipping.')
         report['shots'].append(dict(frame=frame,image=path.name,histogram=hist,notes=tips,bounds=bounds,instances=copies))
         publish()
+if preview=='movie':
+    if not scene.camera: raise ValueError('No active camera. Set scene.camera and try again.')
+    if scene.frame_end<=scene.frame_start: raise ValueError('Set an animation range of at least two frames.')
+    if any(n.type=='OUTPUT_FILE' and not n.mute for n in getattr(scene.node_tree,'nodes',[])):
+        raise ValueError('Disable File Output nodes for quick previews')
+    r.use_border=False
+    r.use_file_extension=True
+    r.film_transparent=False
+    r.resolution_percentage=100
+    ratio=r.resolution_x/r.resolution_y
+    r.resolution_x=max(2,2*round(320*min(1,ratio)))
+    r.resolution_y=max(2,2*round(320*min(1,1/ratio)))
+    scene.eevee.taa_render_samples=4
+    scene.frame_step=1
+    scene.frame_end=min(scene.frame_end,scene.frame_start+119)
+    r.image_settings.file_format='FFMPEG'
+    r.ffmpeg.format='MPEG4'
+    r.ffmpeg.codec='H264'
+    r.ffmpeg.audio_codec='NONE'
+    r.ffmpeg.constant_rate_factor='HIGH'
+    r.ffmpeg.use_autosplit=False
+    r.filepath=str(root/'motion-')
+    if 'FINISHED' not in bpy.ops.render.render(animation=True): raise RuntimeError('Movie render cancelled')
+    movies=list(root.glob('motion-*.mp4'))
+    if len(movies)!=1 or not movies[0].stat().st_size: raise ValueError('Movie was not written')
+    movies[0].replace(root/'Preview.mp4')
 (root/'complete').touch()

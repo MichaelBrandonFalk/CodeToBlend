@@ -8,6 +8,27 @@ import AppKit
         let rect=NSRect(origin:.zero,size:size)
         let desk=Desk()
         let args=CommandLine.arguments
+        if args.count==2 && args[1]=="7" {
+            desk.prompt="A glossy turquoise cube spins and bobs on a dark blue studio floor."
+            if ProcessInfo.processInfo.environment["CTB_TEST_LOCAL"]=="1" {
+                let end=Date().addingTimeInterval(330)
+                var ready=false
+                Task { @MainActor in
+                    await desk.check()
+                    ready=true
+                }
+                while !ready && Date()<end {RunLoop.current.run(until:Date().addingTimeInterval(0.1))}
+                guard let model=desk.found.first(where:{$0.id=="google/gemma-4-e4b" && $0.studio}) else{fatalError(desk.network)}
+                desk.model=model
+                desk.tab=7
+                desk.modelAction(true)
+                while (desk.request != nil || desk.task != nil) && Date()<end {RunLoop.current.run(until:Date().addingTimeInterval(0.1))}
+                guard let clip=desk.movieURL else{fatalError(desk.network+" "+desk.error)}
+                print("Rendered "+clip.path)
+                desk.movieURL=nil
+                desk.tab=7
+            }
+        }
         if args.count>2 {
             let folder=URL(fileURLWithPath:args[2])
             desk.inspect(folder)

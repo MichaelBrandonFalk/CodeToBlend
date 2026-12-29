@@ -31,7 +31,18 @@ import Foundation
         let api=Ollama(endpoint:URL(string:args[4])!)
         let model=Model.all[0]
         let list=try await api.installed()
-        precondition(list==[model.id])
+        precondition(list==[model.id,"test-code:latest","vectors"])
+        let detected=try await api.scan(studio:false)
+        precondition(detected.map{$0.id}==[model.id,"test-code:latest"])
+        let lm=Ollama(endpoint:URL(string:args[4])!.deletingLastPathComponent())
+        let llms=try await lm.scan(studio:true)
+        precondition(llms.map{$0.id}==["local-code"] && llms.first!.studio)
+        let untrusted=#"{"shape":"cube","motion":"spin","color":"import os","background":"navy"}"#
+        precondition((try? Direction.script(untrusted,"# SETTINGS"))==nil)
+        let valid=#"{"shape":"cube","motion":"spin","color":"red","background":"navy"}"#
+        let script=try Direction.script(valid+"\nprint('extra')","# SETTINGS")
+        precondition(!script.contains("extra"))
+        precondition(cleanDraft("Notes\n```python\nimport bpy\n```\nmore")=="import bpy")
         _=try await api.request("pull",model:model){print($0)}
         let draft=try await api.request("generate",model:model,prompt:"test"){print($0)}
         precondition(draft.contains("import bpy") && !draft.contains("```"))
