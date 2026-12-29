@@ -51,6 +51,10 @@ bpy.context.object.name = "From my tool"
 
 A background script with no camera saves its .blend without a preview.
 
+## Version 1.2
+
+See the [production guide](production.md) for the optional persistent extension, shot queue, camera rigs, source fingerprints and packed assets. The 1.1 fields remain available. The collections array now includes instance sources. Each shot adds an instances array with owner, source object, persistent ID and normalized box for measured instances. The corresponding owner bounds combine visible boxes.
+
 ## Reading a 1.1 report
 
 Read scene.json from the completed run folder. Wait for a successful status before consuming previews. A partial report may exist if rendering fails. Use the Inspector’s **Inspect .blend…** command to generate a new report for an older scene.

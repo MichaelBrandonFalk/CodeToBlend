@@ -4,7 +4,7 @@ from pathlib import Path
 
 ROOT = Path.home()/'Library/Application Support/Code To Blend'
 PENDING = ROOT/'Live'
-PENDING.mkdir(parents=True,exist_ok=True)
+
 loaded = {}
 
 def pending():
@@ -72,7 +72,20 @@ class CTB_PT_queue(bpy.types.Panel):
         self.layout.operator('ctb.load')
         self.layout.operator('ctb.run')
 
-for cls in (CTB_OT_load,CTB_OT_run,CTB_PT_queue):
-    old=getattr(bpy.types,cls.__name__,None)
-    if old: bpy.utils.unregister_class(old)
-    bpy.utils.register_class(cls)
+classes=(CTB_OT_load,CTB_OT_run,CTB_PT_queue)
+def register():
+    PENDING.mkdir(parents=True,exist_ok=True)
+    for cls in classes: bpy.utils.register_class(cls)
+
+def unregister():
+    loaded.clear()
+    for cls in reversed(classes): bpy.utils.unregister_class(cls)
+
+if __name__ in ('__main__','<run_path>'):
+    for cls in reversed(classes):
+        old=getattr(bpy.types,cls.__name__,None)
+        if old:
+            if old.__module__.startswith('bl_ext.'):
+                raise RuntimeError('The extension is already enabled')
+            bpy.utils.unregister_class(old)
+    register()

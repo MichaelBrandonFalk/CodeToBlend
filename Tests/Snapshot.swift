@@ -26,6 +26,42 @@ import AppKit
             let code=p.generate(try readSource(resource("Character.py")))
             precondition(code.contains("PRESET = 'Rabbit'") && code.contains("ANIMATE = False"))
         }
+        if args.count>3 {
+            let file=URL(fileURLWithPath:args[2]).appendingPathComponent("Scene.blend")
+            desk.blender=args[3]
+            let original=try fingerprint(file)
+            var linked=desk.assets[0]
+            linked.sha=original
+            linked.replacement=file
+            let roundtrip=try JSONDecoder().decode(Bookmark.self,from:JSONEncoder().encode(linked))
+            precondition(roundtrip.sha==original && roundtrip.blend==file)
+            linked.sha="invalid"
+            desk.append(linked,to:nil,offset:0)
+            precondition(desk.error.contains("Source changed"))
+            desk.error=""
+            desk.append(roundtrip,to:nil,offset:0,pack:true)
+            precondition(desk.source.contains("pack_all"))
+            desk.plans=[]
+            desk.addShot(file,[1,6])
+            desk.plans[0].title="01   •   Fox greeting"
+            desk.plans[0].hourly=12
+            desk.plans[0].approved=true
+            desk.addShot(file,[7,12])
+            desk.plans[1].title="02   •   Turn to camera"
+            desk.plans[1].hourly=12
+            desk.plans[1].approved=true
+            let ids=desk.plans.map{$0.id}
+            for sample in [true,false] {
+                desk.startShots(ids,sample:sample)
+                let end=Date().addingTimeInterval(120)
+                while desk.task != nil && Date()<end {RunLoop.current.run(until:Date().addingTimeInterval(0.1))}
+                precondition(desk.error.isEmpty,desk.error)
+                precondition(desk.plans.allSatisfy{$0.stats?.count == (sample ? 3:6)})
+            }
+            let plans=try JSONDecoder().decode([Plan].self,from:Data(contentsOf:planURL))
+            precondition(plans.count==2 && plans[1].status=="Rendered")
+            print("Planner PASS")
+        }
         if args.count>1 {desk.tab=Int(args[1]) ?? 0}
         let scene=DeskView(model:desk)
         let view=NSHostingView(rootView:scene)

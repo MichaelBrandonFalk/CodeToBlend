@@ -4,7 +4,17 @@ A native macOS workbench for reviewing Blender Python and turning it into editab
 
 [Download for Mac](https://michaelbrandonfalk.github.io/CodeToBlend/) · [Releases](https://github.com/MichaelBrandonFalk/CodeToBlend/releases) · [Integration guide](docs/integration.md)
 
-![Code To Blend inspector](docs/inspector.png)
+![Shot planner](docs/planner.png)
+
+## New in 1.2.0
+
+- **Shot planner** times representative frames, estimates storage and hourly cost, flags budget overruns and queues Draft or Final PNG sequences.
+- **Resume** checks the Blender build and file hashes, locks each target and quarantines invalid frames. Review [dependencies and recovery](docs/production.md#reuse-and-recovery) before running long jobs.
+- **Inspector and Asset library** handle collection instances, source fingerprints, relinking and packed copies.
+- **Camera rigs** generate editable Orbit, Dolly and Track scripts.
+- **Blender extension** keeps the review sidebar available after restart. Use the bundled Connector.zip or the [separate download](https://github.com/MichaelBrandonFalk/CodeToBlend/releases/download/v1.2.0/Code-To-Blend-Connector-1.2.0.zip).
+
+[Production and setup guide](docs/production.md)
 
 ## New in 1.1.0
 
@@ -44,6 +54,9 @@ Install Xcode Command Line Tools and run the following in the checkout.
 ```sh
 ./build.sh
 BLENDER="/Applications/Blender.app/Contents/MacOS/Blender"
+python3 Tests/Production.py "$BLENDER"
+"$BLENDER" --command extension validate dist/Code-To-Blend-Connector-1.2.0.zip
+"$BLENDER" -b --factory-startup --disable-autoexec --python-exit-code 1 -P "$PWD/Tests/Extension.py" -- "$PWD/dist/Code-To-Blend-Connector-1.2.0.zip"
 python3 Tests/Studio.py "$BLENDER"
 python3 Tests/test.py "$BLENDER"
 python3 Tests/Audio.py "$BLENDER"

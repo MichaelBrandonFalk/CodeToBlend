@@ -23,6 +23,12 @@ func confirm(_ title:String,_ details:String,_ action:String)->Bool {
     return alert.runModal() == .alertFirstButtonReturn
 }
 @MainActor final class Desk:ObservableObject {
+    @Published var plans:[Plan]=[] {
+        didSet {
+            do {try JSONEncoder().encode(plans).write(to:planURL,options:.atomic)}
+            catch {self.error=error.localizedDescription}
+        }
+    }
     @Published var review:Review?
     @Published var inspected:URL?
     @Published var assets:[Bookmark]=[]
@@ -51,7 +57,11 @@ func confirm(_ title:String,_ details:String,_ action:String)->Bool {
     let local=Ollama()
     init() {
         original=source
-        do { try store.setup(); assets=try catalog.read() } catch { self.error=error.localizedDescription }
+        do { try store.setup(); assets=try catalog.read()
+            if fm.fileExists(atPath:planURL.path) {
+                plans=try JSONDecoder().decode([Plan].self,from:Data(contentsOf:planURL))
+                for i in plans.indices where plans[i].status.hasSuffix("…"){plans[i].status="Check output"}
+            } } catch { self.error=error.localizedDescription }
         refresh()
     }
     func refresh(){
@@ -175,14 +185,14 @@ struct DeskView:View {
     init(model:Desk){_d=StateObject(wrappedValue:model)}
     let timer=Timer.publish(every:3,on:.main,in:.common).autoconnect()
     var sidebar:some View {
-        VStack(alignment:.leading,spacing:16) {
+        VStack(alignment:.leading,spacing:10) {
             HStack {
                 Image(systemName:"cube.transparent").font(.system(size:26)).foregroundStyle(amber)
-                VStack(alignment:.leading){Text("Code To Blend").font(.headline);Text("v"+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.1.0")+"  /  MAC").font(.caption2).foregroundStyle(.secondary)}
+                VStack(alignment:.leading){Text("Code To Blend").font(.headline);Text("v"+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.2.0")+"  /  MAC").font(.caption2).foregroundStyle(.secondary)}
             }.padding(.bottom,12)
-            ForEach([0,3,4,5,1,2],id:\.self){i in
+            ForEach([0,3,6,4,5,1,2],id:\.self){i in
                 Button {d.tab=i} label:{
-                    Label(["Script studio","Connections","Local model","Inspector","Asset library","Characters"][i],systemImage:["chevron.left.forwardslash.chevron.right","cable.connector","cpu","viewfinder","square.stack.3d.up","person.crop.square"][i])
+                    Label(["Script studio","Connections","Local model","Inspector","Asset library","Characters","Shot planner"][i],systemImage:["chevron.left.forwardslash.chevron.right","cable.connector","cpu","viewfinder","square.stack.3d.up","person.crop.square","film.stack"][i])
                         .frame(maxWidth:.infinity,alignment:.leading).padding(10)
                         .background(d.tab==i ? sea.opacity(0.14):Color.clear,in:RoundedRectangle(cornerRadius:8))
                         .foregroundStyle(d.tab==i ? sea:Color.white)
@@ -283,7 +293,8 @@ struct DeskView:View {
                     Text("For trusted automation, run FILE.py [BASE.blend] executes immediately in a separate Blender process.").font(.callout).foregroundStyle(.secondary)
                 }
                 card("02   Open Blender session") {
-                    Text("Save a backup. In Blender’s Scripting workspace, open Connect.py in the Text Editor and choose Run Script once for this session. Press N in that editor to show the Code To Blend tab.")
+                    Text("Save a backup. In Blender Preferences → Add-ons → Install from Disk, select Connector.zip and enable it. Open the Text Editor and press N. For one session only, run Connect.py instead.")
+                    Button("Reveal Connector.zip"){NSWorkspace.shared.activateFileViewerSelecting([resource("Connector.zip")])}
                     Button("Reveal Connect.py"){NSWorkspace.shared.activateFileViewerSelecting([resource("Connect.py")])}
                     Text("Use Send to open Blender here, then Review next script in Blender. Inspect the loaded text before clicking Run reviewed text. The live path edits the current file. It does not save a copy or use the background base file.")
                     Button("Show live queue"){NSWorkspace.shared.open(store.dir("Live"))}
@@ -328,7 +339,7 @@ struct DeskView:View {
     var body:some View {
         HStack(spacing:0){
             sidebar
-            Group{if d.tab==0 {editor} else if d.tab==1 {connections} else if d.tab==3 {Inspection(d:d)} else if d.tab==4 {AssetShelf(d:d)} else if d.tab==5 {CharacterLab(d:d)} else {assistant}}
+            Group{if d.tab==0 {editor} else if d.tab==1 {connections} else if d.tab==3 {Inspection(d:d)} else if d.tab==4 {AssetShelf(d:d)} else if d.tab==6 {Planner(d:d)} else if d.tab==5 {CharacterLab(d:d)} else {assistant}}
                 .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).padding(24)
         }.background(Color(red:0.06,green:0.072,blue:0.095)).preferredColorScheme(.dark).tint(sea)
             .frame(minWidth:900,minHeight:630).onReceive(timer){_ in d.refresh()}

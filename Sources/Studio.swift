@@ -37,7 +37,9 @@ struct Bookmark:Codable,Identifiable,Equatable {
     var label:String
     let folder:URL
     let collection:String
-    var blend:URL{folder.appendingPathComponent("Scene.blend")}
+    var sha:String? = nil
+    var replacement:URL? = nil
+    var blend:URL{replacement ?? folder.appendingPathComponent("Scene.blend")}
 }
 struct Catalog {
     let url:URL
@@ -94,7 +96,7 @@ struct Puppet {
         do {
             review=try Review(folder:folder)
             inspected=folder;tab=3
-        } catch {self.error="No v1.1 report here. Choose Inspect .blend to create one."}
+        } catch {self.error="No compatible report here. Choose Inspect .blend to create one."}
     }
     func inspectFile(){
         guard let file=choose("Inspect a saved Blender file","blend") else{return}
@@ -110,10 +112,20 @@ struct Puppet {
             _=edit(code,settings.title+" character")
         }catch {self.error=error.localizedDescription}
     }
-    func append(_ asset:Bookmark,to target:URL?,offset:Double){
+    func append(_ asset:Bookmark,to target:URL?,offset:Double,pack:Bool=false){
         do {
-            let text=try appendCode(readSource(resource("Append.py")),asset,offset)
-            _=edit(text,"Append "+asset.label,baseFile:target)
+            if let sha=asset.sha,try fingerprint(asset.blend) != sha {
+                self.error="Source changed. Use Relink to review and accept the new revision."
+                return
+            }
+            if asset.sha==nil {
+                var pinned=asset
+                pinned.sha=try fingerprint(asset.blend)
+                saveLibrary(assets.map{$0.id==asset.id ? pinned:$0})
+            }
+            var text=try appendCode(readSource(resource("Append.py")),asset,offset)
+            if pack {text += "\n" + (try readSource(resource("Pack.py")))}
+            _=edit(text,(pack ? "Pack ":"Append ")+asset.label,baseFile:target)
         }catch {self.error=error.localizedDescription}
     }
 }
@@ -208,12 +220,13 @@ struct Inspection:View {
                         HStack {
                             TextField("Label (optional)",text:$label).textFieldStyle(.roundedBorder)
                             Button(saved ? "Saved":"Bookmark"){
-                                d.saveLibrary(d.assets+[Bookmark(label:label.isEmpty ? group:label,folder:folder,collection:group)])
+                                d.saveLibrary(d.assets+[Bookmark(label:label.isEmpty ? group:label,folder:folder,collection:group,sha:try? fingerprint(file))])
                                 saved=d.assets.contains{$0.folder==folder && $0.collection==group}
                             }.disabled(group.isEmpty || saved)
                         }.onChange(of:group){_,_ in saved=false}
                     }else {Text("To reuse geometry, place it in a named Blender collection and inspect the saved file.").foregroundStyle(.secondary)}
                     HStack{
+                        Button("Plan shot"){d.addShot(file,report.frames)}.disabled(d.task != nil)
                         Button("Open scene"){NSWorkspace.shared.open(file)}
                         Button("Use as base"){d.base=file;d.tab=0;d.message="Base selected. Check the editor before running."}
                         Button("Report"){NSWorkspace.shared.open(folder.appendingPathComponent("scene.json"))}
@@ -252,7 +265,7 @@ struct AssetShelf:View {
                 Spacer()
                 Button("Inspect .blend…"){d.inspectFile()}.disabled(d.task != nil)
             }
-            Text("Bookmark a collection in the inspector. Keep its run folder and external textures in place. Append creates an independent copy for editing.").foregroundStyle(.secondary)
+            Text("Append a collection or create a packed copy. Review and run the generated script, then move the new Scene.blend. Relink a bookmark if its source moves.").foregroundStyle(.secondary)
             HStack{
                 TextField("Find a collection",text:$filter).textFieldStyle(.roundedBorder)
                 Text("X offset")
@@ -262,18 +275,20 @@ struct AssetShelf:View {
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:270))],alignment:.leading,spacing:16){
                     ForEach(d.assets.filter{filter.isEmpty || ($0.label+" "+$0.collection).localizedCaseInsensitiveContains(filter)}){asset in
                         VStack(alignment:.leading,spacing:8){
-                            if let image=NSImage(contentsOf:asset.folder.appendingPathComponent("Preview.png")){
+                            if asset.replacement==nil,let image=NSImage(contentsOf:asset.folder.appendingPathComponent("Preview.png")){
                                 Image(nsImage:image).resizable().scaledToFit().frame(maxWidth:.infinity,maxHeight:160)
                             }
                             Text(asset.label).font(.headline)
-                            Text("Source scene  /  "+asset.collection).foregroundStyle(.secondary)
+                            Text(asset.blend.lastPathComponent+"  /  "+asset.collection).help(asset.blend.path).foregroundStyle(.secondary)
                             if fm.fileExists(atPath:asset.blend.path) {
                                 HStack {
                                     Button("Append to…"){if let target=choose("Choose the destination scene","blend"){d.append(asset,to:target,offset:offset)}}
                                     Button("New scene"){d.append(asset,to:nil,offset:offset)}
                                 }
+                                Button("Create packed copy"){d.append(asset,to:nil,offset:0,pack:true)}
                             }else{Text("Missing source file").foregroundStyle(amber)}
                             HStack{
+                                Button("Relink…"){d.relink(asset)}
                                 Button("Reveal"){NSWorkspace.shared.activateFileViewerSelecting([asset.blend])}
                                 Spacer()
                                 Button("Unbookmark"){d.saveLibrary(d.assets.filter{$0.id != asset.id})}

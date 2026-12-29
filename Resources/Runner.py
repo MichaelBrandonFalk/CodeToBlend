@@ -24,10 +24,18 @@ missing=sorted(set(p for p in bpy.utils.blend_paths(absolute=True,packed=False)
 notes=[]
 if missing: notes.append('Resolve missing files before delivery. See the paths below.')
 if not scene.camera: notes.append('Set an active camera to get a preview.')
-if not any(o.type in geo and not o.hide_render for o in items):
+def visible(inst):
+    return (inst.show_self and inst.object.type in geo and not inst.object.hide_render
+            and not (inst.parent and inst.parent.hide_render))
+groups={c.name for c in scene.collection.children_recursive}
+for o in items:
+    if o.instance_collection:
+        groups.add(o.instance_collection.name)
+        groups.update(c.name for c in o.instance_collection.children_recursive)
+if not any(visible(i) for i in bpy.context.evaluated_depsgraph_get().object_instances):
     notes.append('No directly renderable geometry found. Check visibility or instances.')
 report=dict(blender=bpy.app.version_string, objects=len(items), inventory=inventory,
-            collections=sorted(c.name for c in scene.collection.children_recursive),
+            collections=sorted(groups),
             camera=scene.camera.name if scene.camera else None, notes=notes, shots=[],
             frames=[scene.frame_start,scene.frame_end],
             fps=scene.render.fps/scene.render.fps_base, missing=missing)
@@ -40,21 +48,33 @@ def publish():
 def project():
     camera=scene.camera
     bounds={}
+    copies=[]
+    warnings=set()
     if camera.data.type not in ('ORTHO','PERSP') or scene.render.use_border:
-        return bounds
+        return bounds,copies,[]
     graph=bpy.context.evaluated_depsgraph_get()
-    for obj in items:
-        if obj.hide_render or obj.type not in geo: continue
-        ob=obj.evaluated_get(graph)
-        pts=[world_to_camera_view(scene,camera,ob.matrix_world @ Vector(v)) for v in ob.bound_box]
+    for inst in graph.object_instances:
+        if not visible(inst): continue
+        ob=inst.object
+        name=inst.parent.name if inst.is_instance and inst.parent else ob.name
+        pts=[world_to_camera_view(scene,camera,inst.matrix_world @ Vector(v)) for v in ob.bound_box]
         if all(p.z<camera.data.clip_start for p in pts) or all(p.z>camera.data.clip_end for p in pts):
-            bounds[obj.name]=[]
+            bounds.setdefault(name,[])
             continue
-        if any(p.z<=0 for p in pts): continue
+        if any(p.z<=0 for p in pts):
+            if inst.is_instance: warnings.add(name+' crosses camera plane')
+            continue
+        if any(p.z<camera.data.clip_start or p.z>camera.data.clip_end for p in pts):
+            warnings.add(name+' may be clipped')
         x1,x2=min(p.x for p in pts),max(p.x for p in pts)
         y1,y2=1-max(p.y for p in pts),1-min(p.y for p in pts)
-        bounds[obj.name]=[] if x2<=0 or y2<=0 or x1>=1 or y1>=1 else [round(v,5) for v in (x1,y1,x2,y2)]
-    return bounds
+        box=[] if x2<=0 or y2<=0 or x1>=1 or y1>=1 else [round(v,5) for v in (x1,y1,x2,y2)]
+        if inst.is_instance:
+            copies.append(dict(owner=name,object=ob.name,id=list(inst.persistent_id),box=box))
+        old=bounds.setdefault(name,box)
+        if box:
+            bounds[name]=[fn(a,b) for fn,a,b in zip((min,min,max,max),old,box)] if old else box
+    return bounds,copies,sorted(warnings)
 
 def analyze(path):
     import numpy as np
@@ -96,8 +116,9 @@ if preview=='yes' and scene.camera:
         if 'FINISHED' not in bpy.ops.render.render(write_still=True):
             raise RuntimeError('Preview failed. The scene was saved.')
         hist,tips=analyze(path)
-        bounds=project()
+        bounds,copies,warnings=project()
+        tips.extend(warnings)
         if bounds and not any(bounds.values()): tips.append('All measured objects are outside the camera. Check aim and clipping.')
-        report['shots'].append(dict(frame=frame,image=path.name,histogram=hist,notes=tips,bounds=bounds))
+        report['shots'].append(dict(frame=frame,image=path.name,histogram=hist,notes=tips,bounds=bounds,instances=copies))
         publish()
 (root/'complete').touch()
