@@ -12,7 +12,7 @@ for size in 16 32 128 256 512; do
   sips -z "$((size*2))" "$((size*2))" .build/icon.png --out ".build/AppIcon.iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns .build/AppIcon.iconset -o "$bundle/Resources/AppIcon.icns"
-cp Resources/*.py "$bundle/Resources/"
+cp Resources/*.py Resources/*.png "$bundle/Resources/"
 cp Info.plist "$bundle/"
 plutil -replace CFBundleShortVersionString -string "$version" "$bundle/Info.plist"
 for arch in arm64 x86_64; do

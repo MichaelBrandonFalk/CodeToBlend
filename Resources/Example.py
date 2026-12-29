@@ -23,10 +23,16 @@ def finish(name, color, metal):
 
 gold = finish("Amber", (.95, .34, .064), .65)
 aqua = finish("Lagoon", (.032, .64, .7), .45)
+orbits = bpy.data.collections.new("Orbit study")
+scene.collection.children.link(orbits)
+orbits.asset_mark()
 for i in range(5):
     bpy.ops.mesh.primitive_torus_add(major_radius=1.6-i*.265, minor_radius=.088,
                                      major_segments=96, minor_segments=24)
     ring = bpy.context.object
+    for collection in list(ring.users_collection):
+        collection.objects.unlink(ring)
+    orbits.objects.link(ring)
     ring.name = f"Orbit {i+1}"
     ring.data.materials.append(gold if i%2 else aqua)
     for face in ring.data.polygons:

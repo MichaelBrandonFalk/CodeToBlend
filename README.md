@@ -4,13 +4,19 @@ A native macOS workbench for reviewing Blender Python and turning it into editab
 
 [Download for Mac](https://michaelbrandonfalk.github.io/CodeToBlend/) · [Releases](https://github.com/MichaelBrandonFalk/CodeToBlend/releases) · [Integration guide](docs/integration.md)
 
-![Code To Blend script editor](docs/studio.png)
+![Code To Blend inspector](docs/inspector.png)
+
+## New in 1.1.0
+
+- **Characters** generates an editable fox, rabbit or robot with optional motion. [Watch the fox demo](https://michaelbrandonfalk.github.io/CodeToBlend/character-demo.mp4).
+- **Inspector** searches objects, outlines projected bounds and checks preview frames for exposure, contrast and transparency. It also reports missing files.
+- **Asset library** bookmarks named collections from runs. Append a copy to another scene while keeping the original run and external files available. [Workflow and report format](docs/integration.md#reading-a-11-report).
 
 ## First run
 
 1. Install [Blender](https://www.blender.org/download/). This release targets Blender 4.5 LTS. Use macOS 14 or newer. The universal binary contains Apple Silicon and Intel slices. Runtime testing was on Apple Silicon.
 2. Extract the ZIP, move **Code To Blend.app** to Applications and open it. The build is ad hoc signed, without Apple notarization. Check the release checksum first. If macOS blocks a trusted download, follow [Apple’s app-specific guidance](https://support.apple.com/en-us/102445). Keep Gatekeeper enabled.
-3. Choose Blender if it is not detected. The first script creates a three-second orbit animation. Review it and click **Run in background**. Use **Show run** to find Scene.blend, script.py, scene.json, Blender.log and the optional first-frame Preview.png. Play the timeline in Blender. The preview uses EEVEE and requires an active camera.
+3. Choose Blender if it is not detected. The first script creates a three-second orbit animation. Review it and click **Run in background**. Check the preview frames in **Inspector** and choose **Open scene**. Use **Open run history** to locate the saved files. Play the timeline in Blender. The preview uses EEVEE and requires an active camera.
 4. For another pass, use **Base file** to load an existing .blend. The runner saves in a fresh folder. It does not copy all external files or simulations. Keep dependencies accessible. Scripts themselves have full account access and can still change the original file.
 
 ## Workflows
@@ -38,6 +44,7 @@ Install Xcode Command Line Tools and run the following in the checkout.
 ```sh
 ./build.sh
 BLENDER="/Applications/Blender.app/Contents/MacOS/Blender"
+python3 Tests/Studio.py "$BLENDER"
 python3 Tests/test.py "$BLENDER"
 python3 Tests/Audio.py "$BLENDER"
 "$BLENDER" -b --factory-startup --disable-autoexec --python-exit-code 1 -P "$PWD/Tests/Live.py"

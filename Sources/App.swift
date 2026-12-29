@@ -23,6 +23,10 @@ func confirm(_ title:String,_ details:String,_ action:String)->Bool {
     return alert.runModal() == .alertFirstButtonReturn
 }
 @MainActor final class Desk:ObservableObject {
+    @Published var review:Review?
+    @Published var inspected:URL?
+    @Published var assets:[Bookmark]=[]
+    let catalog=Catalog(url:store.root.appendingPathComponent("Library.json"))
     @Published var files:[URL]=[]
     @Published var source=(try? readSource(resource("Example.py"))) ?? ""
     @Published var original=""
@@ -47,7 +51,7 @@ func confirm(_ title:String,_ details:String,_ action:String)->Bool {
     let local=Ollama()
     init() {
         original=source
-        do { try store.setup() } catch { self.error=error.localizedDescription }
+        do { try store.setup(); assets=try catalog.read() } catch { self.error=error.localizedDescription }
         refresh()
     }
     func refresh(){
@@ -128,6 +132,7 @@ func confirm(_ title:String,_ details:String,_ action:String)->Bool {
                 let success=try? store.finish(proc,folder,id)
                 DispatchQueue.main.async {
                     self.task=nil
+                    if success == true {self.inspect(folder)}
                     self.message=success==true ? "Scene saved. Open the run for the report and log." : "Run stopped or failed. Open the log for details."
                 }
             }
@@ -165,17 +170,19 @@ func confirm(_ title:String,_ details:String,_ action:String)->Bool {
 }
 
 struct DeskView:View {
-    @StateObject var d=Desk()
+    @StateObject var d:Desk
+    init(){_d=StateObject(wrappedValue:Desk())}
+    init(model:Desk){_d=StateObject(wrappedValue:model)}
     let timer=Timer.publish(every:3,on:.main,in:.common).autoconnect()
     var sidebar:some View {
         VStack(alignment:.leading,spacing:16) {
             HStack {
                 Image(systemName:"cube.transparent").font(.system(size:26)).foregroundStyle(amber)
-                VStack(alignment:.leading){Text("Code To Blend").font(.headline);Text("v"+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.0.0")+"  /  MAC").font(.caption2).foregroundStyle(.secondary)}
+                VStack(alignment:.leading){Text("Code To Blend").font(.headline);Text("v"+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.1.0")+"  /  MAC").font(.caption2).foregroundStyle(.secondary)}
             }.padding(.bottom,12)
-            ForEach(0..<3,id:\.self){i in
+            ForEach([0,3,4,5,1,2],id:\.self){i in
                 Button {d.tab=i} label:{
-                    Label(["Script studio","Connections","Local model"][i],systemImage:["chevron.left.forwardslash.chevron.right","cable.connector","cpu"][i])
+                    Label(["Script studio","Connections","Local model","Inspector","Asset library","Characters"][i],systemImage:["chevron.left.forwardslash.chevron.right","cable.connector","cpu","viewfinder","square.stack.3d.up","person.crop.square"][i])
                         .frame(maxWidth:.infinity,alignment:.leading).padding(10)
                         .background(d.tab==i ? sea.opacity(0.14):Color.clear,in:RoundedRectangle(cornerRadius:8))
                         .foregroundStyle(d.tab==i ? sea:Color.white)
@@ -217,7 +224,7 @@ struct DeskView:View {
                 Text(d.base?.lastPathComponent ?? "Empty scene").foregroundStyle(.secondary).lineLimit(1)
                 if d.base != nil {Button("Clear"){d.base=nil}}
                 Spacer()
-                Toggle("Render preview",isOn:$d.preview)
+                Toggle("Render previews",isOn:$d.preview)
             }
             TextEditor(text:$d.source).font(.system(size:13,design:.monospaced))
                 .scrollContentBackground(.hidden).padding(12)
@@ -321,7 +328,7 @@ struct DeskView:View {
     var body:some View {
         HStack(spacing:0){
             sidebar
-            Group{if d.tab==0 {editor} else if d.tab==1 {connections} else {assistant}}
+            Group{if d.tab==0 {editor} else if d.tab==1 {connections} else if d.tab==3 {Inspection(d:d)} else if d.tab==4 {AssetShelf(d:d)} else if d.tab==5 {CharacterLab(d:d)} else {assistant}}
                 .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).padding(24)
         }.background(Color(red:0.06,green:0.072,blue:0.095)).preferredColorScheme(.dark).tint(sea)
             .frame(minWidth:900,minHeight:630).onReceive(timer){_ in d.refresh()}

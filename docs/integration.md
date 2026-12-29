@@ -50,3 +50,18 @@ bpy.context.object.name = "From my tool"
 ```
 
 A background script with no camera saves its .blend without a preview.
+
+## Reading a 1.1 report
+
+Read scene.json from the completed run folder. Wait for a successful status before consuming previews. A partial report may exist if rendering fails. Use the Inspector’s **Inspect .blend…** command to generate a new report for an older scene.
+
+- `inventory` has an entry per scene object with name, kind, collection groups, materials, dimensions in Blender units and the render-hide flag. These describe the start frame. `collections` lists the named collections below the scene root. `missing` lists unresolved external paths. Check sequence patterns and paths on other volumes manually.
+- `shots` contains the distinct first, middle (rounded down) and last frames with frame number, image filename, notes, histogram and bounds. It is empty with previews off or no active camera. The runner saves Scene.blend before switching to fast EEVEE previews with sequencer, multiview and compositing disabled.
+- Each histogram counts visible PNG pixels in 24 brightness bins. A standard deviation below 0.015 flags low contrast. More than 87% below 0.055 flags darkness and more than 70% above 0.965 flags brightness. These are review hints. A night scene may intentionally trigger them.
+- The inspector uses [Blender camera projection](https://docs.blender.org/api/main/bpy_extras.object_utils.html) on evaluated bounding boxes. Bounds use normalized [left, top, right, bottom] with origin at the top left. Values may extend beyond the image. An empty array means outside the measured frame or depth range. Missing entries mean no measurement. Use ordinary perspective or orthographic cameras without render borders. Boxes do not resolve occlusion, instances or shapes crossing the camera plane.
+
+## Reusing a character
+
+Choose **Characters**, adjust a design, then choose **Create editable script**. Review and run in the background. The generated scene uses [drivers](https://docs.blender.org/manual/en/4.5/animation/drivers/introduction.html) for head size, eye size, tilt and arm raise. Select the Controls empty in Blender and open Object Properties → Custom Properties. Edit the Coat material for color. The optional animation runs for 72 frames at 24 fps.
+
+In Inspector, bookmark the character collection. In Asset library, choose an X offset in Blender units and **Append to…** to select a target file. Review the generated script before running. It uses [Append](https://docs.blender.org/manual/en/4.5/files/linked_libraries/link_append.html) to make an independent local copy. **New scene** starts empty, so add a camera and lighting to preview a character. The template collection excludes the studio set. Bookmarks live in Library.json and point to Scene.blend in the source run. Keep that folder and any external dependencies in place. Removing a bookmark leaves the scene on disk.
