@@ -54,7 +54,6 @@ func launchTool(_ path:URL,_ args:[String],input:String="") async throws -> Stri
 }
 
 @MainActor extension Desk {
-    var available:[Model] {found.filter{m in !Model.all.contains(m)}+Model.all}
     var local:Ollama {Ollama(endpoint:Ollama.loopback(ollamaPort))}
     var lm:Ollama {Ollama(endpoint:Ollama.loopback(lmPort,path:""))}
     func check() async {
@@ -69,11 +68,14 @@ func launchTool(_ path:URL,_ args:[String],input:String="") async throws -> Stri
         let (tags,studio)=await(a,b)
         online=tags != nil;lmOnline=studio != nil
         let list=(tags ?? [])+(studio ?? [])
+        offlineModels=diskModels(home:fm.homeDirectoryForCurrentUser,lmOffline:!lmOnline,ollamaOffline:!online)
         found=list
         installed=(tags ?? []).map{$0.id}
-        if !list.contains(model){model=list.first ?? Model.all[0]}
+        let preferred=UserDefaults.standard.string(forKey:"chosenModel")
+        if let picked=list.first(where:{$0.key==preferred}) ?? list.first(where:{$0.ram<=memory}) ?? list.first {model=picked}
+        else{model=recommendation ?? Model.all[0]}
         network="Ollama "+(online ? "online":"offline")+"  ·  LM Studio "+(lmOnline ? "online":"offline")+"  ·  \(list.count) text models"
-        if list.isEmpty {network += ". Start a local server or open Model setup."}
+        if list.isEmpty && offlineModels.isEmpty {network += online || lmOnline ? ". Download a model to begin.":". Open a local service to see installed models."}
     }
     func startup(_ studio:Bool) {
         let port=studio ? lmPort:ollamaPort
@@ -82,11 +84,19 @@ func launchTool(_ path:URL,_ args:[String],input:String="") async throws -> Stri
         request=Task {
             defer{request=nil}
             do {
-                if studio,let path=executable("lms") {
-                    _=try await launchTool(path,["server","start","--port",String(port),"--bind","127.0.0.1"])
-                }else if let app=application(studio ? "LM Studio":"Ollama"){
-                    NSWorkspace.shared.open(app)
-                    if studio {network="In LM Studio, open Developer and start the server. Then scan again.";return}
+                if let app=application(studio ? "LM Studio":"Ollama"){
+                    if !NSWorkspace.shared.runningApplications.contains(where:{$0.bundleURL==app}) {
+                        _=try await NSWorkspace.shared.openApplication(at:app,configuration:NSWorkspace.OpenConfiguration())
+                    }else if let running=NSWorkspace.shared.runningApplications.first(where:{$0.bundleURL==app}){running.activate()}
+                    if studio {
+                        network="LM Studio → Developer → Start Server. Waiting for port "+String(port)+"…"
+                        for _ in 0..<45 {
+                            try await Task.sleep(nanoseconds:1_000_000_000)
+                            if (try? await lm.scan(studio:true)) != nil {await check();return}
+                        }
+                        network="Enable the LM Studio server under Developer, then scan again."
+                        return
+                    }
                 }else if !studio,let path=executable("ollama"){
                     let p=Process()
                     p.executableURL=path;p.arguments=["serve"]
@@ -115,59 +125,31 @@ func launchTool(_ path:URL,_ args:[String],input:String="") async throws -> Stri
             message="Check the code, then choose Make video."
         }
     }
-    func codingTool(_ path:URL) {
-        let provider=writer,query=brief(prompt)
-        guard confirm("Send prompt to "+provider.rawValue+"?", "Uses "+path.path+" with its own sign-in, tool settings and billing. API charges may apply. Only continue if you trust this CLI and prompt.","Send") else{return}
-        network="Waiting for "+provider.rawValue+"…"
-        request=Task{
-            defer{request=nil}
-            do{let result=try await launchTool(path,provider.arguments,input:query);try Task.checkCancellation();try accept(result)}
-            catch{network=error.localizedDescription}
-        }
-    }
-}
-struct LocalControls:View {
-    @ObservedObject var d:Desk
-    var body:some View {
-        VStack(alignment:.leading,spacing:10){
-            HStack{
-                if !d.found.isEmpty {
-                    Picker("Use",selection:$d.model){
-                        ForEach(d.available,id:\.self){m in Text(m.label).tag(m)}
-                    }.frame(maxWidth:340)
-                }
-                Button("Scan for local compatible models"){Task{await d.check()}}
-                if d.scanning {ProgressView().controlSize(.small)}
-            }
-            HStack{
-                if !d.lmOnline && (executable("lms") != nil || application("LM Studio") != nil){Button("Start LM Studio"){d.startup(true)}}
-                if !d.online && (executable("ollama") != nil || application("Ollama") != nil){Button("Start Ollama"){d.startup(false)}}
-                if d.tab==7 {Button("Model setup"){d.tab=2}}
-            }.controlSize(.small)
-        }.disabled(d.request != nil || d.scanning)
-    }
 }
 struct StartView:View {
     @ObservedObject var d:Desk
-    @State private var player:AVPlayer?
+    @State private var showManual=false
     var empty:Bool {d.prompt.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}
     var cloud:some View {
         VStack(alignment:.leading,spacing:9){
-            Text("Use your existing account. Paste the copied request in "+d.writer.rawValue+", then copy its Python response and return here.").foregroundStyle(.secondary)
-            HStack {
-                Button("1   Copy prompt & open "+d.writer.rawValue){
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(brief(d.prompt),forType:.string)
-                    NSWorkspace.shared.open(URL(string:d.writer.web)!)
-                }.disabled(empty)
-                Button("2   Paste script for review"){
-                    do{try d.accept(NSPasteboard.general.string(forType:.string) ?? "")}catch{d.error=error.localizedDescription}
-                }
-                Button("Import .py…"){if let file=choose("Choose the returned script","py"){do{try d.accept(readSource(file))}catch{d.error=error.localizedDescription}}}
-            }
             if let tool=executable(d.writer.tool) {
-                Button("Try "+d.writer.tool+" CLI"){d.codingTool(tool)}.disabled(empty)
-                Text("Uses the CLI’s sign-in and billing. Run "+d.writer.tool+" in Terminal first to sign in.").font(.caption).foregroundStyle(.secondary)
+                Text("Uses your signed-in "+d.writer.tool+" CLI. Up to three calls may count against your plan or incur charges.")
+                Button("Generate & test with "+d.writer.rawValue){d.createMovie(tool:tool)}.disabled(empty)
+            }else{
+                Text("Install and sign in to "+d.writer.tool+" CLI to generate directly, or select Local to use a model on this Mac.")
+            }
+            DisclosureGroup("Optional browser handoff",isExpanded:$showManual){
+                Text("Paste the request into your chat, then copy the Python response back for manual review.")
+                HStack{
+                    Button("Copy prompt & open "+d.writer.rawValue){
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(brief(d.prompt),forType:.string)
+                        NSWorkspace.shared.open(URL(string:d.writer.web)!)
+                    }.disabled(empty)
+                    Button("Paste for review"){
+                        do{try d.accept(NSPasteboard.general.string(forType:.string) ?? "")}catch{d.error=error.localizedDescription}
+                    }
+                }
             }
         }.disabled(d.request != nil || d.task != nil)
     }
@@ -178,11 +160,13 @@ struct StartView:View {
                     HStack{
                         Text("Your preview").font(.title2.bold())
                         Spacer()
+                        Button("Code"){if let code=try? readSource(movie.deletingLastPathComponent().appendingPathComponent("script.py")){_=d.edit(code,"Animation")}}
+                        Button("Open video"){NSWorkspace.shared.open(movie)}
                         Button("Show MP4"){NSWorkspace.shared.activateFileViewerSelecting([movie])}
                         Button("Open scene"){NSWorkspace.shared.open(movie.deletingLastPathComponent().appendingPathComponent("Scene.blend"))}
                     }
-                    VideoPlayer(player:player).aspectRatio(16/9,contentMode:.fit).frame(maxHeight:330).id(movie)
-                        .onAppear{player=AVPlayer(url:movie);player?.play()}.onDisappear{player?.pause()}
+                    MoviePane(url:movie).aspectRatio(16/9,contentMode:.fit).frame(maxHeight:330).id(movie)
+
                 }
                 HStack{
                     Text("What should move?").font(.largeTitle.bold())
@@ -196,31 +180,26 @@ struct StartView:View {
                     TextField("Describe a three-second shot, its motion and lighting…",text:$d.prompt,axis:.vertical).lineLimit(3...6).font(.title3).textFieldStyle(.plain).padding(14).background(Color.black.opacity(0.36),in:RoundedRectangle(cornerRadius:9))
                     HStack{
                         Text("Try").foregroundStyle(.secondary)
-                        Button("Spinning cube"){d.prompt="A glossy turquoise cube spins and bobs on a dark blue studio floor."}
+                        Button("Windmill"){d.prompt="A windmill with four red blades turning together above a cream tower on a grassy hill."}
                         Button("Solar system"){d.prompt="Three colorful planets orbit a glowing orange sun against a deep navy sky. Keep every planet in frame."}
-                        Button("Bouncing ball"){d.prompt="A red rubber ball bounces across a cream studio floor with soft shadows. Track it with the camera."}
+                        Button("Robot"){d.prompt="A cute mint robot waves its orange arm. Give it two bright yellow eyes and a shiny antenna."}
                     }.controlSize(.small)
                     Picker("Write with",selection:$d.writer){
                         ForEach(Writer.allCases,id:\.self){w in Text(w.rawValue).tag(w)}
                     }.pickerStyle(.segmented).disabled(d.request != nil)
                     if d.writer == .local {
-                        Picker("Mode",selection:$d.guided){
-                            Text("Quick video").tag(true)
-                            Text("Custom Python").tag(false)
-                        }.pickerStyle(.segmented)
-                        Text(d.guided ? "Spin, bounce or orbit a cube, ball, ring or planets. Your model picks colors and motion for a tested 3-second scene.":"For any subject. Review the generated Blender code before rendering.").font(.callout).foregroundStyle(.secondary)
-                        LocalControls(d:d)
-                        HStack{
-                            Button{d.modelAction(true)} label:{
-                                Label(d.guided ? "Make video":"Draft animation",systemImage:"play.fill").fontWeight(.bold).foregroundStyle(Color.black)
-                                    .padding(.horizontal,16).padding(.vertical,10).background(amber,in:RoundedRectangle(cornerRadius:9))
-                            }.buttonStyle(.plain).opacity(empty || !d.found.contains(d.model) ? 0.53:1).disabled(empty || !d.found.contains(d.model) || d.request != nil || d.task != nil || d.scanning)
-                            Text(d.guided ? "Local  ·  72 frames  ·  MP4":"Review Python → Make video").foregroundStyle(.secondary)
+                        ModelPanel(d:d)
+                        if d.found.contains(d.model) {
+                            Button{d.createMovie()} label:{
+                                Label("Make video",systemImage:"play.fill").fontWeight(.bold).foregroundStyle(Color.black)
+                                    .padding(.horizontal,18).padding(.vertical,11).background(amber,in:RoundedRectangle(cornerRadius:9))
+                            }.buttonStyle(.plain).opacity(empty ? 0.55:1).disabled(empty || d.request != nil || d.task != nil || d.scanning)
+                            Text("Generates editable Python, tests it in Blender and retries up to twice.").font(.callout).foregroundStyle(.secondary)
                         }
                     }else{cloud}
                     HStack{
                         if d.request != nil{ProgressView().controlSize(.small);Button("Cancel"){d.request?.cancel()}}
-                        if d.writer == .local || d.request != nil || d.network.contains("CLI") || d.network.contains("Terminal"){Text(d.network).font(.callout).foregroundStyle(sea).textSelection(.enabled)}
+                        Text(d.network).font(.callout).foregroundStyle(sea).textSelection(.enabled)
                     }
                 }.padding(17).background(panel,in:RoundedRectangle(cornerRadius:14))
                 HStack(spacing:16){
@@ -235,6 +214,6 @@ struct StartView:View {
                     }
                 }
             }.frame(maxWidth:.infinity,alignment:.leading)
-        }.task{if d.request==nil && d.movieURL==nil && d.writer == .local {await d.check()}}
+        }.task{if d.request==nil && d.movieURL==nil && d.writer == .local && d.found.isEmpty {await d.check()}}
     }
 }

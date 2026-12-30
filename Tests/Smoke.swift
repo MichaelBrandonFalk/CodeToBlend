@@ -35,13 +35,15 @@ import Foundation
         let detected=try await api.scan(studio:false)
         precondition(detected.map{$0.id}==[model.id,"test-code:latest"])
         let lm=Ollama(endpoint:URL(string:args[4])!.deletingLastPathComponent())
+        try await lm.fetchStudio(Model.all[1]){print($0)}
         let llms=try await lm.scan(studio:true)
         precondition(llms.map{$0.id}==["local-code"] && llms.first!.studio)
-        let untrusted=#"{"shape":"cube","motion":"spin","color":"import os","background":"navy"}"#
-        precondition((try? Direction.script(untrusted,"# SETTINGS"))==nil)
-        let valid=#"{"shape":"cube","motion":"spin","color":"red","background":"navy"}"#
-        let script=try Direction.script(valid+"\nprint('extra')","# SETTINGS")
-        precondition(!script.contains("extra"))
+        let disk=root.appendingPathComponent(".lmstudio/models/demo/writer")
+        try fm.createDirectory(at:disk,withIntermediateDirectories:true)
+        try Data().write(to:disk.appendingPathComponent("model.gguf"))
+        precondition(diskModels(home:root,lmOffline:true,ollamaOffline:true)==["LM Studio · writer"])
+        precondition(diskModels(home:root,lmOffline:false,ollamaOffline:true).isEmpty)
+        precondition(Model.best(16,10)?.id==Model.all[1].id && Model.best(8,4)==Model.all.first && Model.best(4,6)==nil)
         precondition(cleanDraft("Notes\n```python\nimport bpy\n```\nmore")=="import bpy")
         _=try await api.request("pull",model:model){print($0)}
         let draft=try await api.request("generate",model:model,prompt:"test"){print($0)}

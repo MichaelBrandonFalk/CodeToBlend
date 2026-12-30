@@ -6,9 +6,9 @@ A native macOS workbench for reviewing Blender Python and turning it into editab
 
 ![Create](docs/create.png)
 
-## New in 1.2.1
+## New in 1.3.0
 
-Open **Create** to scan Ollama and LM Studio, choose an existing chat account, or render a built-in animation. Quick video makes a three-second MP4 with validated settings. Custom Python supports more complex scenes after review. The app keeps the editable Blender file.
+Open **Create**, describe a scene and click **Make video**. Use a local model or a supported signed-in coding CLI. The app generates editable Blender Python from validated scene commands, tests it, requests up to two repairs and plays the MP4 using a native macOS player. Select a detected text model or download a hardware-based recommendation through a running model service.
 
 [First prompt walkthrough](docs/start.md) · [Watch the local test](https://michaelbrandonfalk.github.io/CodeToBlend/quick.mp4)
 
@@ -18,7 +18,7 @@ Open **Create** to scan Ollama and LM Studio, choose an existing chat account, o
 - **Resume** checks the Blender build and file hashes, locks each target and quarantines invalid frames. Review [dependencies and recovery](docs/production.md#reuse-and-recovery) before running long jobs.
 - **Inspector and Asset library** handle collection instances, source fingerprints, relinking and packed copies.
 - **Camera rigs** generate editable Orbit, Dolly and Track scripts.
-- **Blender extension** keeps the review sidebar available after restart. Use the bundled Connector.zip or the [separate download](https://github.com/MichaelBrandonFalk/CodeToBlend/releases/download/v1.2.1/Code-To-Blend-Connector-1.2.1.zip).
+- **Blender extension** keeps the review sidebar available after restart. Use the bundled Connector.zip or the [separate download](https://github.com/MichaelBrandonFalk/CodeToBlend/releases/download/v1.3.0/Code-To-Blend-Connector-1.3.0.zip).
 
 [Production and setup guide](docs/production.md)
 
@@ -60,9 +60,11 @@ Install Xcode Command Line Tools and run the following in the checkout.
 ```sh
 ./build.sh
 BLENDER="/Applications/Blender.app/Contents/MacOS/Blender"
+Tests/snapshot.sh 7
+python3 Tests/Repair.py
 python3 Tests/Production.py "$BLENDER"
-"$BLENDER" --command extension validate dist/Code-To-Blend-Connector-1.2.1.zip
-"$BLENDER" -b --factory-startup --disable-autoexec --python-exit-code 1 -P "$PWD/Tests/Extension.py" -- "$PWD/dist/Code-To-Blend-Connector-1.2.1.zip"
+"$BLENDER" --command extension validate dist/Code-To-Blend-Connector-1.3.0.zip
+"$BLENDER" -b --factory-startup --disable-autoexec --python-exit-code 1 -P "$PWD/Tests/Extension.py" -- "$PWD/dist/Code-To-Blend-Connector-1.3.0.zip"
 python3 Tests/Studio.py "$BLENDER"
 python3 Tests/test.py "$BLENDER"
 python3 Tests/Audio.py "$BLENDER"

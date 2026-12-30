@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import AVKit
 @main struct Snapshot {
     @MainActor static func main() throws {
         let app=NSApplication.shared
@@ -9,23 +10,25 @@ import AppKit
         let desk=Desk()
         let args=CommandLine.arguments
         if args.count==2 && args[1]=="7" {
-            desk.prompt="A glossy turquoise cube spins and bobs on a dark blue studio floor."
+            desk.prompt="A red and white lighthouse with a glowing yellow lantern above a blue island. Slowly orbit the camera."
             if ProcessInfo.processInfo.environment["CTB_TEST_LOCAL"]=="1" {
-                let end=Date().addingTimeInterval(330)
+                let end=Date().addingTimeInterval(950)
+                let port=ProcessInfo.processInfo.environment["CTB_TEST_PORT"].flatMap(Int.init)
+                if let port {desk.lmPort=port;desk.ollamaPort=port}
                 var ready=false
                 Task { @MainActor in
                     await desk.check()
                     ready=true
                 }
                 while !ready && Date()<end {RunLoop.current.run(until:Date().addingTimeInterval(0.1))}
-                guard let model=desk.found.first(where:{$0.id=="google/gemma-4-e4b" && $0.studio}) else{fatalError(desk.network)}
+                guard let model=desk.found.first(where:{$0.id==(port==nil ? "google/gemma-4-e4b":"test/writer") && $0.studio}) else{fatalError(desk.network)}
                 desk.model=model
                 desk.tab=7
-                desk.modelAction(true)
+                desk.createMovie()
                 while (desk.request != nil || desk.task != nil) && Date()<end {RunLoop.current.run(until:Date().addingTimeInterval(0.1))}
-                guard let clip=desk.movieURL else{fatalError(desk.network+" "+desk.error)}
+                guard let clip=desk.movieURL else{print(desk.network,desk.error);exit(1)}
                 print("Rendered "+clip.path)
-                desk.movieURL=nil
+                precondition(desk.movieURL != nil)
                 desk.tab=7
             }
         }
@@ -84,6 +87,7 @@ import AppKit
             print("Planner PASS")
         }
         if args.count>1 {desk.tab=Int(args[1]) ?? 0}
+        if let path=ProcessInfo.processInfo.environment["CTB_PLAY"]{desk.movieURL=URL(fileURLWithPath:path)}
         let scene=DeskView(model:desk)
         let view=NSHostingView(rootView:scene)
         let window=NSWindow(contentRect:rect,styleMask:[.borderless],backing:.buffered,defer:false)
@@ -91,6 +95,29 @@ import AppKit
         view.frame=rect
         window.displayIfNeeded()
         RunLoop.current.run(until:Date(timeIntervalSinceNow:0.45))
+        if desk.movieURL != nil {
+            func findPlayer(_ v:NSView)->AVPlayerView?{
+                if let layer=v as? AVPlayerView{return layer}
+                for child in v.subviews{if let player=findPlayer(child){return player}}
+                return nil
+            }
+            guard let player=findPlayer(view)?.player,let item=player.currentItem else{fatalError("Missing player")}
+            let output=AVPlayerItemVideoOutput(pixelBufferAttributes:nil)
+            item.add(output)
+            player.seek(to:.zero)
+            player.play()
+            let timeout=Date().addingTimeInterval(8)
+            var decoded=false
+            while Date()<timeout && !decoded {
+                RunLoop.current.run(until:Date().addingTimeInterval(0.05))
+                let t=player.currentTime()
+                if t.seconds>0.15,let pixel=output.copyPixelBuffer(forItemTime:t,itemTimeForDisplay:nil){
+                    print("Playback PASS",t.seconds,CVPixelBufferGetWidth(pixel),CVPixelBufferGetHeight(pixel))
+                    decoded=true
+                }
+            }
+            if !decoded {print("No playback progress");exit(1)}
+        }
         view.layoutSubtreeIfNeeded()
         let image=view.bitmapImageRepForCachingDisplay(in:rect)!
         view.cacheDisplay(in:rect,to:image)

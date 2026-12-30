@@ -150,8 +150,8 @@ struct Ollama {
         if route=="generate" {
             payload["prompt"]=prompt
             payload["system"]="Return only self-contained Blender 4.5 bpy Python. No markdown, shell, network, file operations, saving or rendering. Start in an empty file. Provide a camera, lights and editable named geometry."
-            if prompt.hasPrefix("Choose animation"){payload.removeValue(forKey:"system")}
-            payload["options"]=["num_ctx":4096,"num_predict":1800,"temperature":0.18]
+            if prompt.hasPrefix("Write an animated Blender scene"){payload.removeValue(forKey:"system")}
+            payload["options"]=["num_ctx":4096,"num_predict":2600,"temperature":0.18]
             payload["keep_alive"]=0
         }
         var req=URLRequest(url:endpoint.appendingPathComponent(route))
@@ -254,8 +254,8 @@ extension Ollama {
         req.httpMethod="POST"
         req.setValue("application/json",forHTTPHeaderField:"Content-Type")
         var params:[String:Any]=["model":model.id,"messages":[["role":"user","content":prompt]],"max_tokens":3200,"temperature":0.2,"stream":false]
-        if prompt.hasPrefix("Choose animation") {
-            params["max_tokens"]=900
+        if prompt.hasPrefix("Write an animated Blender scene") {
+            params["max_tokens"]=3400
             params["reasoning_effort"]="none"
         }
         req.httpBody=try JSONSerialization.data(withJSONObject:params)
@@ -268,19 +268,99 @@ extension Ollama {
     }
 }
 
-struct Direction:Codable {
-    let shape,motion,color,background:String
-    static let shapes=["cube","ball","ring","planets"]
-    static let motions=["bounce","spin","orbit"]
-    static let colors=["turquoise","red","gold","blue","pink","purple","green","cream","navy"]
-    static func instruction(_ query:String)->String {
-        "Choose animation settings for this request. Return only JSON with four string fields. shape is one of cube,ball,ring,planets. motion is bounce,spin,orbit. color and background each use one of turquoise,red,gold,blue,pink,purple,green,cream,navy. Example: {\"shape\":\"ball\",\"motion\":\"bounce\",\"color\":\"red\",\"background\":\"cream\"}. Request: "+query
+func scenePrompt(_ query:String)->String {
+    """
+    Write an animated Blender scene as Python calls only, one per line. Use literal arguments only. No variables, imports, bpy, loops, Markdown, comments or prose. The studio camera and lighting are automatic.
+    Design one cohesive detailed miniature. Aim for 10 to 18 objects. Use small coordinates. Center the whole subject at (0,0,2), about 4 units tall. Ground is Z=0. X points right, Y points away, Z points up. The viewer sees the negative Y side. All positions are absolute CENTERS. Full width is X, depth is Y, height is Z. Stack objects by adding HALF their heights. Touch adjoining pieces without gaps.
+    part("unique name","type","#RRGGBB",[x,y,z],[width,depth,height],[rx,ry,rz])
+    type: box, sphere, cylinder, cone, torus, plane, pyramid, capsule, ico or text. Cylinders are vertical. Use [90,0,0] for a wheel or window facing viewer. Rotation uses degrees. For text, name is the displayed text. Positive sizes only.
+    line("name","#RRGGBB",radius,[[x,y,z],[x,y,z],...])
+    mesh("name","#RRGGBB",[[x,y,z],...],[[0,1,2],...])
+    For moving objects ONLY add: move("name",frame,[x,y,z],[rx,ry,rz])
+    Use frame 1 to 72 and at least two distinct poses per animated part. For camera-only requests just use stage. The camera orbits with stage("#floor","#sky",angleDegrees).
+    Example of a toy house and a rising balloon. Invent NEW parts for the actual request.
+    part("Wall","box","#e8c790",[0,0,1.2],[3,2,2.4],[0,0,0])
+    part("Roof","pyramid","#b32f28",[0,0,3],[4.8,3.4,1.2],[0,0,45])
+    part("Door","box","#58341a",[0,-1.03,0.75],[0.7,0.08,1.5],[0,0,0])
+    part("Left","box","#19ddee",[-0.92,-1.04,1.3],[0.62,0.09,0.76],[0,0,0])
+    part("Right","box","#19ddee",[0.92,-1.04,1.3],[0.62,0.09,0.76],[0,0,0])
+    part("Balloon","sphere","#ff3c28",[-2,0,1],[0.7,0.7,0.9],[0,0,0])
+    move("Balloon",1,[-2,0,1],[0,0,0])
+    move("Balloon",72,[-2,0,4],[0,0,0])
+    stage("#254156","#4c7b88",30)
+    Return the entire new scene as calls only. Request: \(query)
+    """
+}
+
+func compose(_ text:String,_ template:String)throws->String {
+    let raw=cleanDraft(text)
+    guard !raw.isEmpty,raw.utf8.count<=64000 else{throw problem("Empty or oversized scene. Try fewer parts.")}
+    let lines=try raw.components(separatedBy:"\n").map{line in
+        "    "+String(decoding:try JSONEncoder().encode(line+"\n"),as:UTF8.self).replacingOccurrences(of:"\\/",with:"/")
+    }.joined(separator:"\n")
+    return template.replacingOccurrences(of:"instructions = \"\"  # SCENE",with:"instructions = (\n"+lines+"\n)")
+}
+
+extension Model {
+    static func best(_ memory:Int,_ free:Int)->Model? {
+        all.last(where:{$0.ram<=memory && $0.disk<=free})
     }
-    static func script(_ output:String,_ template:String)throws->String {
-        guard let first=output.firstIndex(of:"{"),let last=output.lastIndex(of:"}"),first<last,
-              let v=try? JSONDecoder().decode(Self.self,from:Data(output[first...last].utf8)),
-              shapes.contains(v.shape),motions.contains(v.motion),colors.contains(v.color),colors.contains(v.background)
-        else{throw problem("Could not match that request. Try a quick example or choose custom Python.")}
-        return template.replacingOccurrences(of:"# SETTINGS",with:"shape, motion, color, background = '\(v.shape)', '\(v.motion)', '\(v.color)', '\(v.background)'")
+    var key:String{(studio ? "studio:":"ollama:")+id}
+}
+extension Ollama {
+    func fetchStudio(_ model:Model,progress:@escaping (String) async->Void) async throws {
+        let size=model.id.hasSuffix(":7b") ? "7B":"1.5B"
+        let loc="https://huggingface.co/Qwen/Qwen2.5-Coder-"+size+"-Instruct-GGUF"
+        var req=URLRequest(url:endpoint.appendingPathComponent("api/v1/models/download"))
+        req.httpMethod="POST"
+        req.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        req.httpBody=try JSONSerialization.data(withJSONObject:["model":loc,"quantization":"Q4_K_M"])
+        while true{
+            try Task.checkCancellation()
+            let (data,res)=try await Self.session.data(for:req)
+            guard let http=res as? HTTPURLResponse,(200...299).contains(http.statusCode),
+                  let obj=try JSONSerialization.jsonObject(with:data) as? [String:Any],
+                  let state=obj["status"] as? String else{throw problem("LM Studio could not download the model. Check the server version and permissions.")}
+            if state=="completed" || state=="already_downloaded" {return}
+            guard state=="downloading" || state=="pending" || state=="queued",let id=obj["job_id"] as? String,validID(id) else{throw problem("LM Studio download "+state+". Check the server.")}
+            var label="Downloading "+size+" in LM Studio…"
+            if let n=obj["downloaded_bytes"] as? Double,let total=obj["total_size_bytes"] as? Double,total>0 {
+                label+=String(format:" %.0f%%",100*n/total)
+            }
+            await progress(label)
+            try await Task.sleep(nanoseconds:1_000_000_000)
+            req=URLRequest(url:endpoint.appendingPathComponent("api/v1/models/download/status/"+id))
+        }
     }
+}
+
+// Weight filenames are hints only. A provider must confirm completion support.
+func diskModels(home:URL,lmOffline:Bool,ollamaOffline:Bool)->[String] {
+    func entries(_ dir:URL)->[URL] {
+        ((try? fm.contentsOfDirectory(at:dir,includingPropertiesForKeys:[.isSymbolicLinkKey],options:.skipsHiddenFiles)) ?? []).filter {
+            (try? $0.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink)==false
+        }
+    }
+    var names=Set<String>()
+    if lmOffline {
+        for author in entries(home.appendingPathComponent(".lmstudio/models")) {
+            for folder in entries(author) where !folder.lastPathComponent.lowercased().contains("embed") {
+                if entries(folder).contains(where:{["safetensors","gguf"].contains($0.pathExtension.lowercased())}) {
+                    names.insert("LM Studio · "+folder.lastPathComponent)
+                }
+            }
+        }
+    }
+    if ollamaOffline {
+        for host in entries(home.appendingPathComponent(".ollama/models/manifests")) {
+            for publisher in entries(host) {
+                for folder in entries(publisher) where !folder.lastPathComponent.lowercased().contains("embed") {
+                    for tag in entries(folder) where !tag.lastPathComponent.lowercased().contains("cloud") {
+                        names.insert("Ollama · "+folder.lastPathComponent+":"+tag.lastPathComponent)
+                    }
+                }
+            }
+        }
+    }
+    return names.sorted()
 }

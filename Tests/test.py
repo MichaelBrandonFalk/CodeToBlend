@@ -5,6 +5,11 @@ from pathlib import Path
 os.chdir(Path(__file__).resolve().parent.parent)
 class Mock(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path=='/api/v1/models/download/status/job_test':
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"status":"completed","job_id":"job_test"}')
+            return
         if self.path=='/api/v1/models':
             self.send_response(200)
             self.end_headers()
@@ -16,6 +21,12 @@ class Mock(BaseHTTPRequestHandler):
         self.wfile.write(b'{"models":[{"name":"qwen2.5-coder:1.5b"},{"name":"test-code:latest"},{"name":"vectors"},{"name":"hosted:cloud"},{"name":"remote","remote_host":"https://example.org"}]}')
     def do_POST(self):
         req=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        if self.path=='/api/v1/models/download':
+            assert req['quantization']=='Q4_K_M' and req['model'].endswith('7B-Instruct-GGUF')
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"status":"downloading","job_id":"job_test","downloaded_bytes":45,"total_size_bytes":100}')
+            return
         if self.path=='/api/show':
             self.send_response(200)
             self.end_headers()

@@ -51,8 +51,9 @@ func confirm(_ title:String,_ details:String,_ action:String)->Bool {
         didSet {UserDefaults.standard.set(writer.rawValue,forKey:"writer")}
     }
     @Published var found=[Model]()
+    @Published var offlineModels=[String]()
     @Published var movieURL:URL?
-    @Published var guided=true
+    @Published var making=false
     @Published var lmOnline=false
     @Published var ollamaPort=UserDefaults.standard.integer(forKey:"ollamaPort")==0 ? 11434:UserDefaults.standard.integer(forKey:"ollamaPort")
     @Published var lmPort=UserDefaults.standard.integer(forKey:"lmPort")==0 ? 1234:UserDefaults.standard.integer(forKey:"lmPort")
@@ -136,7 +137,7 @@ func confirm(_ title:String,_ details:String,_ action:String)->Bool {
         }catch{self.error=error.localizedDescription}
     }
     func run(live:Bool,movie:Bool=false,builtin:Bool=false) {
-        guard task==nil,!source.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return}
+        guard task==nil,!making,!source.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return}
         if !live && blender.isEmpty {pickBlender();if blender.isEmpty{return}}
         let id=selected?.deletingPathExtension().lastPathComponent ?? UUID().uuidString
         let body=source
@@ -175,17 +176,16 @@ func confirm(_ title:String,_ details:String,_ action:String)->Bool {
             }
         } catch {self.error=error.localizedDescription}
     }
-    func modelAction(_ generate:Bool) {
+    func modelAction(_ generate:Bool,download:Model?=nil) {
         guard request==nil,!scanning else{return}
-        let chosen=model
+        let chosen=download ?? model
         refresh()
         if !generate {
             guard free>=chosen.disk, memory>=chosen.ram else{return}
             guard confirm("Download "+chosen.id+"?",chosen.size+" of model weights to Ollama. "+chosen.advice(memory,free)+"\nApache 2.0 • Downloaded separately from the Ollama registry.","Download") else{return}
         }
         guard (1...65535).contains(ollamaPort),(1...65535).contains(lmPort) else {error="Check local server ports.";return}
-        let quick=generate && tab==7 && guided
-        let query=quick ? Direction.instruction(prompt):brief(prompt)
+        let query=brief(prompt)
         let client=chosen.studio ? lm:local
         network=generate ? "Drafting Python locally…":"Contacting Ollama…"
         request=Task {
@@ -197,11 +197,12 @@ func confirm(_ title:String,_ details:String,_ action:String)->Bool {
                 if generate {
                     guard !text.isEmpty else {throw problem("No script received.")}
                     try Task.checkCancellation()
-                    if quick {
-                        let code=try Direction.script(text,readSource(resource("Quick.py")))
-                        if edit(code,"Quick animation"){run(live:false,movie:true,builtin:true)}
-                    }else{try accept(text)}
-                } else {await check()}
+                    try accept(text)
+                } else {
+                    await check()
+                    if let picked=found.first(where:{$0.key==chosen.key}) {chooseModel(picked)}
+                }
+
             } catch {network=Task.isCancelled ? "Request stopped. Check Ollama for download state." : error.localizedDescription}
         }
     }
@@ -216,7 +217,7 @@ struct DeskView:View {
         VStack(alignment:.leading,spacing:10) {
             HStack {
                 Image(systemName:"cube.transparent").font(.system(size:26)).foregroundStyle(amber)
-                VStack(alignment:.leading){Text("Code To Blend").font(.headline);Text("v"+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.2.1")+"  /  MAC").font(.caption2).foregroundStyle(.secondary)}
+                VStack(alignment:.leading){Text("Code To Blend").font(.headline);Text("v"+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.3.0")+"  /  MAC").font(.caption2).foregroundStyle(.secondary)}
             }.padding(.bottom,12)
             ForEach([7,0,3,6,4,5,1,2],id:\.self){i in
                 Button {d.tab=i} label:{
@@ -311,7 +312,7 @@ struct DeskView:View {
             VStack(alignment:.leading,spacing:18) {
                 Text("Connections").font(.largeTitle.bold())
                 card("ChatGPT, Claude and Gemini"){
-                    Text("In Create, choose a provider and copy the prepared request into its chat. Copy its Python reply back for review. A signed-in coding CLI can also draft directly. Plans and API charges depend on your tool.")
+                    Text("Choose a signed-in coding CLI on Create to generate and repair directly. Plans and charges depend on the tool. You can also use the optional manual browser path.")
                     Button("Choose a writer"){d.tab=7}
                 }
                 card("01   Files and scripts") {
@@ -351,18 +352,23 @@ struct DeskView:View {
                         Text("LM Studio port")
                         TextField("1234",value:$d.lmPort,format:.number.grouping(.never)).frame(width:72)
                     }.disabled(d.request != nil || d.scanning)
-                    LocalControls(d:d)
+                    ModelPanel(d:d)
                     Text(d.network).foregroundStyle(sea)
                     HStack{
                         Link("Get Ollama",destination:URL(string:"https://ollama.com/download/mac")!)
                         Link("Get LM Studio",destination:URL(string:"https://lmstudio.ai/download")!)
                     }
                 }
-                card("Capacity check") {
+                card("Optional Ollama downloads") {
                     Text("\(d.memory) GB memory    /    "+(d.free<0 ? "Disk unknown":"\(d.free) GB free")).font(.title2).foregroundStyle(sea)
-                    Picker("Model",selection:$d.model) {
-                        ForEach(d.available,id:\.self){m in Text(m.label+"  ·  "+m.size).tag(m)}
-                    }.disabled(d.request != nil)
+                    ForEach(Model.all){m in
+                        HStack{
+                            Text(m.id+"  ·  "+m.size)
+                            Spacer()
+                            Button(d.installed.contains(m.id) ? "Installed":"Download"){d.modelAction(false,download:m)}
+                                .disabled(d.installed.contains(m.id) || !d.online || d.request != nil || d.scanning || d.free<m.disk || d.memory<m.ram)
+                        }
+                    }
                     if d.model.ram==0 {Text("Memory requirements unknown. Check the model size before drafting.")}else{Text("Suggested minimum: \(d.model.ram) GB total RAM, \(d.model.disk) GB free disk. "+d.model.advice(d.memory,d.free))}
                     Text("These are estimates. Blender shares memory with the model. Start with 1.5B on a busy Mac.").foregroundStyle(.secondary)
                 }
@@ -371,7 +377,7 @@ struct DeskView:View {
 
 
                         if d.found.contains(d.model){Label("Installed",systemImage:"checkmark.circle").foregroundStyle(sea)}
-                        else {Button("Download model"){d.modelAction(false)}.disabled(!d.online || d.request != nil || d.free<d.model.disk || d.memory<d.model.ram)}
+
                     }
                     Text(d.network).foregroundStyle(.secondary).textSelection(.enabled)
                     TextField("Describe a small Blender task…",text:$d.prompt,axis:.vertical).lineLimit(3...8).textFieldStyle(.roundedBorder)
