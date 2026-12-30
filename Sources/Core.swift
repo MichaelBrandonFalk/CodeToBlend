@@ -259,7 +259,12 @@ extension Ollama {
             params["reasoning_effort"]="none"
         }
         req.httpBody=try JSONSerialization.data(withJSONObject:params)
-        let (data,res)=try await Self.session.data(for:req)
+        var (data,res)=try await Self.session.data(for:req)
+        if [400,422].contains((res as? HTTPURLResponse)?.statusCode ?? 0),params.removeValue(forKey:"reasoning_effort") != nil {
+            try Task.checkCancellation()
+            req.httpBody=try JSONSerialization.data(withJSONObject:params)
+            (data,res)=try await Self.session.data(for:req)
+        }
         guard (res as? HTTPURLResponse)?.statusCode==200,let obj=try JSONSerialization.jsonObject(with:data) as? [String:Any],
               let choice=(obj["choices"] as? [[String:Any]])?.first,let message=choice["message"] as? [String:Any],
               let code=message["content"] as? String else {throw problem("LM Studio could not draft. Load the model in Developer and retry.")}
@@ -269,12 +274,20 @@ extension Ollama {
 }
 
 func scenePrompt(_ query:String)->String {
-    """
+    let text=query.lowercased()
+    var hint=""
+    if text.contains("molecul") || text.contains("h2o") {
+        hint=" For molecular models use standard atom colors and line segments from atom center to atom center for bonds, with a gentle 35 degree camera orbit. Give atoms diameters of 1 to 2 units and bonds radius 0.10. Keep every atom center at least 1 unit above ground. Use realistic angles (e.g. 104.5 degrees in water). Do not pass rotation to line."
+        if text.contains("water") || text.contains("h2o") {
+            hint+=" For one H2O use red oxygen at [0,0,2.4] diameter 1.65 and white hydrogens at [-1.30,0,1.39] and [1.30,0,1.39] diameter 1.0. Use two silver bonds. Preserve the bent shape."
+        }
+    }
+    return """
     Write an animated Blender scene as Python calls only, one per line. Use literal arguments only. No variables, imports, bpy, loops, Markdown, comments or prose. The studio camera and lighting are automatic.
-    Design one cohesive detailed miniature. Aim for 10 to 18 objects. Use small coordinates. Center the whole subject at (0,0,2), about 4 units tall. Ground is Z=0. X points right, Y points away, Z points up. The viewer sees the negative Y side. All positions are absolute CENTERS. Full width is X, depth is Y, height is Z. Stack objects by adding HALF their heights. Touch adjoining pieces without gaps.
+    Design one cohesive detailed miniature. Use only the requested parts for simple subjects. Preserve exact counts and scientific structure.\(hint) For complex scenes aim for 10 to 18 objects. Use small coordinates. Center the whole subject at (0,0,2), about 4 units tall. Ground is Z=0. X points right, Y points away, Z points up. The viewer sees the negative Y side. All positions are absolute CENTERS. Full width is X, depth is Y, height is Z. Stack objects by adding HALF their heights. Touch adjoining pieces without gaps.
     part("unique name","type","#RRGGBB",[x,y,z],[width,depth,height],[rx,ry,rz])
     type: box, sphere, cylinder, cone, torus, plane, pyramid, capsule, ico or text. Cylinders are vertical. Use [90,0,0] for a wheel or window facing viewer. Rotation uses degrees. For text, name is the displayed text. Positive sizes only.
-    line("name","#RRGGBB",radius,[[x,y,z],[x,y,z],...])
+    line("name","#aab2c1",0.10,[[0,0,2],[1,0,1]])  # example path, use numeric arrays without quotes
     mesh("name","#RRGGBB",[[x,y,z],...],[[0,1,2],...])
     For moving objects ONLY add: move("name",frame,[x,y,z],[rx,ry,rz])
     Use frame 1 to 72 and at least two distinct poses per animated part. For camera-only requests just use stage. The camera orbits with stage("#floor","#sky",angleDegrees).

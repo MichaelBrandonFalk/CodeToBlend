@@ -62,13 +62,21 @@ func confirm(_ title:String,_ details:String,_ action:String)->Bool {
     @Published var model=Model.all[0]
     @Published var prompt=""
     @Published var installed:[String]=[]
-    @Published var network="Check the local Ollama service to begin."
+    @Published var network=""
     @Published var request:Task<Void,Never>?
     @Published var free = -1
     @Published var online=false
     let memory=Int(ProcessInfo.processInfo.physicalMemory/1073741824)
 
+    func detectBlender(){
+        blender=findBlender()
+        if blender.isEmpty,let app=application("Blender") {
+            let path=app.appendingPathComponent("Contents/MacOS/Blender").path
+            if fm.isExecutableFile(atPath:path){blender=path}
+        }
+    }
     init() {
+        if blender.isEmpty {detectBlender()}
         original=source
         do { try store.setup(); assets=try catalog.read()
             if fm.fileExists(atPath:planURL.path) {
@@ -217,7 +225,7 @@ struct DeskView:View {
         VStack(alignment:.leading,spacing:10) {
             HStack {
                 Image(systemName:"cube.transparent").font(.system(size:26)).foregroundStyle(amber)
-                VStack(alignment:.leading){Text("Code To Blend").font(.headline);Text("v"+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.3.0")+"  /  MAC").font(.caption2).foregroundStyle(.secondary)}
+                VStack(alignment:.leading){Text("Code To Blend").font(.headline);Text("v"+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.3.1")+"  /  MAC").font(.caption2).foregroundStyle(.secondary)}
             }.padding(.bottom,12)
             ForEach([7,0,3,6,4,5,1,2],id:\.self){i in
                 Button {d.tab=i} label:{
@@ -312,7 +320,7 @@ struct DeskView:View {
             VStack(alignment:.leading,spacing:18) {
                 Text("Connections").font(.largeTitle.bold())
                 card("ChatGPT, Claude and Gemini"){
-                    Text("Choose a signed-in coding CLI on Create to generate and repair directly. Plans and charges depend on the tool. You can also use the optional manual browser path.")
+                    Text("Choose a signed-in coding CLI on Create to generate and repair directly. Plans and charges depend on the tool. Create checks your Codex sign-in automatically.")
                     Button("Choose a writer"){d.tab=7}
                 }
                 card("01   Files and scripts") {

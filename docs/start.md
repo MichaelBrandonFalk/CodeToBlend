@@ -1,10 +1,10 @@
 # Your first prompt in Code To Blend 1.3
 
-Install Blender 4.5 LTS and open Code To Blend on macOS 14 or later. If Blender is missing, use **Choose Blender**. To check rendering with no model, choose **Waving fox**.
+Install Blender 4.5 LTS and open Code To Blend on macOS 14 or later. If Blender is missing, use **Choose Blender**.
 
 ## Create a video
 
-1. Open **Create** and choose **Local**. Look for **Ready to use** and the highlighted **Selected** model. Click a different card to switch. The app remembers your choice.
+1. Open **Create**. Choose **Local**, **ChatGPT**, **Claude** or **Gemini**. You can switch without losing your prompt.
 2. Describe a subject, its colors, the motion and camera. Start with one main subject. Try “A small red sailboat with a white triangular sail, bobbing on a blue sea. Slow camera orbit.”
 3. Click **Make video**. The app generates editable Blender Python, tests the scene in a new background Blender process and requests up to two corrections when a scene fails. Watch progress under the button. Choose **Cancel** to stop.
 4. The MP4 plays in Create. **Code** opens the generated Python. **Open scene** opens Scene.blend. **Show MP4** reveals the file and **Open video** uses your Mac’s default player. Each attempt has a separate folder under **Open run history**. If a previous release quit during playback, check its most recent folder for Preview.mp4 and Scene.blend.
@@ -15,14 +15,20 @@ Install Blender 4.5 LTS and open Code To Blend on macOS 14 or later. If Blender 
 
 ## Find or download a model
 
-- **Server offline** means the app found possible model files in a standard Ollama or LM Studio folder. A running server confirms which can generate text. In LM Studio open **Developer → Start Server**, then **Scan again**. For Ollama, start the app. Scanning does not launch either app.
-- **No active text model** means no compatible server response yet. If needed, install [Ollama](https://ollama.com/download/mac) or [LM Studio](https://lmstudio.ai/download) separately. Start one service. On **Local model**, set its loopback port if you changed it. Defaults are 11434 for Ollama and 1234 for LM Studio.
-- **Download & select** appears when a service is running and a recommended model fits. The app suggests Qwen2.5-Coder 7B for at least 16 GB memory and 8 GB free or 1.5B for 8 GB memory and 3 GB free. It checks the home volume. Other workloads and custom storage locations can change the fit. Confirm the download inside Code To Blend. The local service fetches the weights and the app shows progress and rescans. If both services are available it uses Ollama. Stopping monitoring may leave a server-side download running.
+- If you see an installed model, click **Make video**. Code To Blend connects to LM Studio or Ollama on this Mac as needed. With several models, choose one in the menu. **Change** opens the detailed scanner.
+- If you have no models, pick the recommended download. The app checks the service for existing models before asking you to confirm a download. You can watch progress here. If you need a local service, install [Ollama](https://ollama.com/download/mac) or [LM Studio](https://lmstudio.ai/download) separately, then return to Create.
+- Scanning reads standard model folders and checks local endpoints. Connecting may launch a service and leave it running locally. If automatic startup fails, open Ollama or use **Developer → Start Server** in LM Studio. Check **Local model** for custom ports. Defaults are 11434 for Ollama and 1234 for LM Studio. Then click **Scan again**. A running service can report models stored outside the standard folders.
+- **Model sizing** depends on available memory and disk space. The app suggests Qwen2.5-Coder 7B for at least 16 GB memory and 8 GB free or 1.5B for 8 GB memory and 3 GB free. It checks the home volume. Other workloads and custom storage locations can change the fit. Confirm the download inside Code To Blend. The local service fetches the weights and the app shows progress and rescans. If both services are available it uses Ollama. Stopping monitoring may leave a server-side download running.
 - The scanner checks [Ollama tags](https://docs.ollama.com/api/tags) and completion capabilities, and [LM Studio text models](https://lmstudio.ai/docs/developer/rest/list). It excludes known cloud and embedding-only Ollama entries. For LM Studio, use a version with the [model download API](https://lmstudio.ai/docs/developer/rest/download). Only unauthenticated loopback endpoints are supported. Keep the server local.
 
 ## Use a signed-in coding tool
 
-Choose **ChatGPT**, **Claude** or **Gemini**. For direct generation, install and sign in to the corresponding CLI first. See [Codex](https://developers.openai.com/codex/auth/), [Claude Code](https://code.claude.com/docs/en/setup) or [Gemini CLI](https://geminicli.com/docs/get-started/authentication/). If the app finds the command, choose **Generate & test**. Confirm your provider before sending. The CLI uses its own credentials, tools and billing. The original prompt, generated scene commands and a diagnostic may be sent, with up to three requests. A chat subscription alone does not guarantee CLI access. The optional browser handoff is manual.
+- **ChatGPT** checks for [Codex](https://developers.openai.com/codex/auth/) in installed desktop apps and common CLI locations. A broken copy is skipped. If asked, click **Sign in with ChatGPT** and finish in the browser.
+- **Claude** checks [Claude Code](https://code.claude.com/docs/en/setup) and its sign-in status. Use a current version with the auth commands.
+- **Gemini** checks the [Gemini CLI](https://geminicli.com/docs/get-started/authentication/) executable. Complete the first Google sign-in in Gemini CLI. The installed indicator alone cannot verify a Google account.
+- If the tool is elsewhere, use **Choose executable** to select its trusted command. **Connection** lets you switch back to automatic discovery. Return after setup and use **Check again** if needed.
+
+Click **Make video** and confirm the provider. Its credentials, tools, plan and usage charges apply. Up to three requests may include the prompt, generated scene commands and a diagnostic. Subscription and CLI access vary. Choose Local to keep the prompt on this Mac.
 
 ## How automatic generation works
 

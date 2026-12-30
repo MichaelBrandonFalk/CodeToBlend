@@ -23,6 +23,8 @@ def vector(v):
     if not isinstance(v,(list,tuple,Vector)) or len(v)!=3:raise ValueError('Use [x,y,z]')
     return Vector([number(n) for n in v])
 def rgb(value):
+    if isinstance(value,str):
+        value=dict(gray='#9099aa',grey='#9099aa',white='#ffffff',black='#111111',red='#ef2424',blue='#295ae7',green='#28ba72',yellow='#ffd524',orange='#ff8624').get(value.lower(),value)
     if not isinstance(value,str) or not re.fullmatch('#?[a-fA-F0-9]{6}',value):raise ValueError('Use #RRGGBB color')
     h=value.lstrip('#')
     return tuple((int(h[i:i+2],16)/255)**2.2 for i in (0,2,4))
@@ -108,6 +110,11 @@ def part(name,kind,color,at,size,rot=(0,0,0),parent=''):
     o.location=vector(at)
     o.rotation_euler=vector(rot)*(math.pi/180)
 def line(name,color,radius,points,parent=''):
+    if isinstance(points,str) and len(points)<32768:
+        import json
+        points=json.loads(points)
+    if parent==[0,0,0]:parent=""
+    if not isinstance(parent,str):raise ValueError("line takes name, color, radius and points only. Omit rotation.")
     if not 2<=len(points)<=512 or number(radius)<=0:raise ValueError('Invalid line')
     c=bpy.data.curves.new(name,'CURVE')
     c.dimensions='3D'

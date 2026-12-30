@@ -48,12 +48,14 @@ struct MoviePane:NSViewRepresentable {
     func createMovie(tool:URL?=nil){
         guard task==nil,request==nil,!scanning else{return}
         if blender.isEmpty {pickBlender();if blender.isEmpty{return}}
-        let provider=writer,chosen=model,query=prompt.trimmingCharacters(in:.whitespacesAndNewlines)
+        let provider=writer,query=prompt.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !query.isEmpty else{return}
         if let path=tool {
             guard confirm("Make a video with "+provider.rawValue+"?","Sends the prompt and, if needed, generated scene commands and validation errors to "+path.path+". Up to three calls using the CLI’s credentials, settings and billing. Only continue with a trusted tool.","Create") else{return}
-        }else if !found.contains(chosen){error="Scan for a text model first.";return}
-        let api=chosen.studio ? lm:local
+        }
+        let initial=model
+        let needsConnection=tool==nil && !found.contains(initial)
+        let host=needsConnection ? localHost:initial.studio
         let startSource=source
         let renderer=URL(fileURLWithPath:blender)
         let originalRequest=scenePrompt(query)
@@ -62,6 +64,24 @@ struct MoviePane:NSViewRepresentable {
             defer{making=false;request=nil}
             var feedback="",previous=""
             do {
+                if tool==nil {
+                    guard let host else{throw problem("Choose a local model first.")}
+                    if needsConnection {try await connectLocal(host)}
+                    else {
+                        let reachable=host ? (try? await lm.scan(studio:true)) != nil : (try? await local.installed()) != nil
+                        if !reachable {try await connectLocal(host)}
+                    }
+                    try Task.checkCancellation()
+                    let options=found.filter{$0.studio==host}
+                    guard !options.isEmpty else{throw problem("Connected. Download a text model below to start.")}
+                    if !options.contains(model) {model=options[0]}
+                    if needsConnection && options.count>1 && UserDefaults.standard.string(forKey:"chosenModel") != model.key {
+                        throw problem("Choose a model above, then click Make video.")
+                    }
+                    chooseModel(model)
+                }
+                let chosen=model
+                let api=chosen.studio ? lm:local
                 let template=try readSource(resource("Compose.py"))
                 for n in 0...2 {
                     try Task.checkCancellation()
@@ -132,7 +152,7 @@ struct ModelPanel:View {
             HStack {
                 if d.scanning {ProgressView().controlSize(.small);Text("Looking for local models…")}
                 else if d.found.isEmpty && !d.offlineModels.isEmpty {
-                    Label("Found on this Mac • Server offline",systemImage:"internaldrive").foregroundStyle(amber).bold()
+                    Label("Installed models",systemImage:"internaldrive").foregroundStyle(amber).bold()
                 }
                 else if d.found.isEmpty {
                     Label("No active text model found",systemImage:"magnifyingglass").foregroundStyle(amber)
@@ -164,10 +184,10 @@ struct ModelPanel:View {
                     ForEach(d.offlineModels.prefix(5),id:\.self){title in
                         Text(title).font(.headline).textSelection(.enabled)
                     }
-                    Text("Start the server to verify these files. For LM Studio, choose Developer → Start Server.").foregroundStyle(.secondary)
+                    Text("Connect to see available models.").foregroundStyle(.secondary)
                 }
                 HStack {
-                    if !d.lmOnline && application("LM Studio") != nil{Button("Open LM Studio & scan"){d.startup(true)}}
+                    if !d.lmOnline && application("LM Studio") != nil{Button("Connect LM Studio"){d.startup(true)}}
                     if !d.online && (executable("ollama") != nil || application("Ollama") != nil){Button("Start Ollama & scan"){d.startup(false)}}
                     if d.tab==7{Button("Model settings"){d.tab=2}.buttonStyle(.link)}
                 }

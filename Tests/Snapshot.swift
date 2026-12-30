@@ -9,20 +9,38 @@ import AVKit
         let rect=NSRect(origin:.zero,size:size)
         let desk=Desk()
         let args=CommandLine.arguments
+        desk.lmPort=1234;desk.ollamaPort=11434
+        desk.writer = .local
+        if ProcessInfo.processInfo.environment["CTB_CODEX_CHECK"]=="1" {
+            var done=false
+            Task { @MainActor in
+                let state=await checkProvider(.chat,tools("codex"))
+                guard case let .ready(path)=state else{print("Codex unavailable");exit(1)}
+                print("Codex ready",path.path)
+                desk.writer = .chat
+                done=true
+            }
+            while !done {RunLoop.current.run(until:Date().addingTimeInterval(0.1))}
+        }
         if args.count==2 && args[1]=="7" {
-            desk.prompt="A red and white lighthouse with a glowing yellow lantern above a blue island. Slowly orbit the camera."
+            desk.prompt=ProcessInfo.processInfo.environment["CTB_QUERY"] ?? "A red and white lighthouse with a glowing yellow lantern above a blue island. Slowly orbit the camera."
             if ProcessInfo.processInfo.environment["CTB_TEST_LOCAL"]=="1" {
                 let end=Date().addingTimeInterval(950)
                 let port=ProcessInfo.processInfo.environment["CTB_TEST_PORT"].flatMap(Int.init)
-                if let port {desk.lmPort=port;desk.ollamaPort=port}
+                desk.lmPort=port ?? 1234;desk.ollamaPort=port ?? 11434
                 var ready=false
                 Task { @MainActor in
                     await desk.check()
                     ready=true
                 }
                 while !ready && Date()<end {RunLoop.current.run(until:Date().addingTimeInterval(0.1))}
-                guard let model=desk.found.first(where:{$0.id==(port==nil ? "google/gemma-4-e4b":"test/writer") && $0.studio}) else{fatalError(desk.network)}
-                desk.model=model
+                if ProcessInfo.processInfo.environment["CTB_COLD"]=="1" {
+                    precondition(desk.canStartWithFiles && desk.found.isEmpty,desk.network)
+                    print("Starting from installed files")
+                }else{
+                    guard let model=desk.found.first(where:{$0.id==(port==nil ? "google/gemma-4-e4b":"test/writer") && $0.studio}) else{fatalError(desk.network)}
+                    desk.model=model
+                }
                 desk.tab=7
                 desk.createMovie()
                 while (desk.request != nil || desk.task != nil) && Date()<end {RunLoop.current.run(until:Date().addingTimeInterval(0.1))}
@@ -94,7 +112,7 @@ import AVKit
         window.contentView=view
         view.frame=rect
         window.displayIfNeeded()
-        RunLoop.current.run(until:Date(timeIntervalSinceNow:0.45))
+        RunLoop.current.run(until:Date(timeIntervalSinceNow:1.5))
         if desk.movieURL != nil {
             func findPlayer(_ v:NSView)->AVPlayerView?{
                 if let layer=v as? AVPlayerView{return layer}
